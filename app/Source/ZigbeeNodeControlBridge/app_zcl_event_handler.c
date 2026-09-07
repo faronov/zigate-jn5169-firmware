@@ -428,7 +428,8 @@ PRIVATE void APP_ZCL_cbEndpointCallback ( tsZCL_CallBackEvent*    psEvent )
 {
     uint16                 u16Length =  0;
     uint8                  au8LinkTxBuffer[256];
-    uint8     				u8LinkQuality;
+    uint8                  u8LinkQuality = 0;
+    ZPS_tsAfEvent         *psApsDataEvent = NULL;
 
     /* SECURITY: authorize BEFORE anything else in this callback.
      *
@@ -447,7 +448,46 @@ PRIVATE void APP_ZCL_cbEndpointCallback ( tsZCL_CallBackEvent*    psEvent )
      * write the struct directly and are not affected. */
     (void)bZigate_VetoRemoteTimeWrite ( psEvent );
 
-    u8LinkQuality=psEvent->pZPSevent->uEvent.sApsDataIndEvent.u8LinkQuality;
+    if (psEvent == NULL)
+    {
+        return;
+    }
+
+#ifdef CLD_GREENPOWER
+    /*
+     * The SDK reuses one synthetic CLUSTER_CUSTOM callback object for Green
+     * Power notifications. Some of those notifications deliberately carry a
+     * NULL pZPSevent (for example commissioning-mode exit), while a reused
+     * object can also retain an event that is not the APS indication for this
+     * callback. Identify GP by the callback union's cluster ID and dispatch it
+     * before raw forwarding, duplicate suppression, or any pZPSevent access.
+     *
+     * Do not exclude CLUSTER_CUSTOM as a class from raw mode: ordinary On/Off,
+     * Level, Groups, Scenes, IAS, and other cluster callbacks still represent
+     * APS indications and must retain their raw 0x8002 forwarding semantics.
+     */
+    if ((psEvent->eEventType == E_ZCL_CBET_CLUSTER_CUSTOM) &&
+        (psEvent->uMessage.sClusterCustomMessage.u16ClusterId == GREENPOWER_CLUSTER_ID))
+    {
+        tsGP_GreenPowerCallBackMessage *psCallBackMessage =
+            (tsGP_GreenPowerCallBackMessage *)
+                psEvent->uMessage.sClusterCustomMessage.pvCustomData;
+
+        if (psCallBackMessage != NULL)
+        {
+            vHandleGreenPowerEvent(psCallBackMessage);
+        }
+        return;
+    }
+#endif
+
+    if ((psEvent->pZPSevent != NULL) &&
+        (psEvent->pZPSevent->eType == ZPS_EVENT_APS_DATA_INDICATION))
+    {
+        psApsDataEvent = psEvent->pZPSevent;
+        u8LinkQuality =
+            psApsDataEvent->uEvent.sApsDataIndEvent.u8LinkQuality;
+    }
 
 
     //ZNC_BUF_U8_UPD  ( &au8LinkTxBuffer [0],         psEvent->pZPSevent->uEvent.sApsZgpDataIndEvent.u8Rssi,             u16Length );
@@ -456,17 +496,20 @@ PRIVATE void APP_ZCL_cbEndpointCallback ( tsZCL_CallBackEvent*    psEvent )
     //vSL_WriteMessage ( 0x9999, u16Length,au8LinkTxBuffer,u8LinkQuality);
     u16Length =  0;
     if (sZllState.u8RawMode == RAW_MODE_ON){
-        ZPS_tsAfEvent* psStackEvent = psEvent->pZPSevent;
-        if (tmpSqn!=(psEvent->u8TransactionSequenceNumber+psEvent->pZPSevent->uEvent.sApsDataIndEvent.uSrcAddress.u16Addr))
+        if (psApsDataEvent == NULL)
         {
-			tmpSqn=(psEvent->u8TransactionSequenceNumber+psEvent->pZPSevent->uEvent.sApsDataIndEvent.uSrcAddress.u16Addr);
+            return;
+        }
+        if (tmpSqn!=(psEvent->u8TransactionSequenceNumber+psApsDataEvent->uEvent.sApsDataIndEvent.uSrcAddress.u16Addr))
+        {
+			tmpSqn=(psEvent->u8TransactionSequenceNumber+psApsDataEvent->uEvent.sApsDataIndEvent.uSrcAddress.u16Addr);
 			if (psEvent->eEventType != E_ZCL_CBET_CLUSTER_UPDATE &&
 					psEvent->eEventType != E_ZCL_CBET_UNHANDLED_EVENT &&
 					psEvent->eEventType != E_ZCL_CBET_REPORT_ATTRIBUTES &&
 					psEvent->eEventType != E_ZCL_CBET_READ_ATTRIBUTES_RESPONSE
 				)
 			{
-				Znc_vSendDataIndicationToHost(psStackEvent, au8LinkTxBuffer);
+				Znc_vSendDataIndicationToHost(psApsDataEvent, au8LinkTxBuffer);
 				return;
 			}
         }else{
@@ -1341,15 +1384,6 @@ PRIVATE void APP_ZCL_cbEndpointCallback ( tsZCL_CallBackEvent*    psEvent )
                                    u8LinkQuality );
             }
             break;
-#ifdef CLD_GREENPOWER
-			case GREENPOWER_CLUSTER_ID:
-			{
-				tsGP_GreenPowerCallBackMessage *psCallBackMessage = (tsGP_GreenPowerCallBackMessage *)psEvent->uMessage.sClusterCustomMessage.pvCustomData;
-				vHandleGreenPowerEvent(psCallBackMessage);
-			}
-			break;
-#endif
-
             default:
                 break;
         }// CUSTOM CLUSTER SWITCH STATEMENT

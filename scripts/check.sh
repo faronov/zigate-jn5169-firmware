@@ -11,6 +11,7 @@ DIAG=app/Source/ZigbeeNodeControlBridge/custom_diag.c
 APS_KEY_GUARD=app/Source/ZigbeeNodeControlBridge/zps_key_index_guard.c
 ZNC_CMDS=app/Source/ZigbeeNodeControlBridge/app_Znc_cmds.c
 GP_SOURCE=app/Source/ZigbeeNodeControlBridge/app_green_power.c
+GP_HEADER=Components/ZCL/Clusters/GreenPower/Include/GreenPower.h
 SERIAL=app/Source/ZigbeeNodeControlBridge/SerialLink.h
 SERIAL_C=app/Source/ZigbeeNodeControlBridge/SerialLink.c
 MAKEFILE=app/Build/ZigbeeNodeControlBridge/Makefile
@@ -559,7 +560,7 @@ grep -A2 -E 'E_ZCL_ERR_ATTRIBUTES_ACCESS[[:space:]]*==' "$ZCL_WRITE" \
 #    comment mentioning the function cannot satisfy the assertion.
 EVENT_HANDLER=app/Source/ZigbeeNodeControlBridge/app_zcl_event_handler.c
 awk '
-    /^PRIVATE void APP_ZCL_cbEndpointCallback/ { body = 1; next }
+    /^PRIVATE void APP_ZCL_cbEndpointCallback/ && $0 !~ /;/ { body = 1; next }
     body && /^}/                               { body = 0 }
     !body                                      { next }
     /^[[:space:]]*\(void\)bZigate_VetoRemoteTimeWrite[[:space:]]*\(.*\);[[:space:]]*$/ {
@@ -587,7 +588,79 @@ awk '
     }
 ' "$EVENT_HANDLER"
 
-# 4. Host SET/GET must keep writing/reading the shared struct directly, i.e.
+# 4. Synthetic Green Power CLUSTER_CUSTOM callbacks are not backed reliably by
+#    an APS indication. They must be identified narrowly by the v2395 GP
+#    cluster ID, dispatched before pZPSevent/raw/tmpSqn access, and kept out of
+#    the generic path without suppressing ordinary CLUSTER_CUSTOM raw 0x8002
+#    indications.
+grep -Eq '^#define[[:space:]]+GREENPOWER_CLUSTER_ID[[:space:]]+\(0x0021\)[[:space:]]*$' "$GP_HEADER"
+grep -Eq '^ifeq[[:space:]]+\(\$\(GP_SUPPORT\),[[:space:]]*1\)$' "$MAKEFILE"
+grep -Eq '^CFLAGS[[:space:]]*\+=[[:space:]]*-DCLD_GREENPOWER$' "$MAKEFILE"
+grep -Eq 'u16ClusterId[[:space:]]*==[[:space:]]*GREENPOWER_CLUSTER_ID' "$EVENT_HANDLER"
+grep -q 'vHandleGreenPowerEvent(psCallBackMessage);' "$EVENT_HANDLER"
+grep -Eq 'psEvent->pZPSevent->eType[[:space:]]*==[[:space:]]*ZPS_EVENT_APS_DATA_INDICATION' "$EVENT_HANDLER"
+if grep -Eq 'eEventType[[:space:]]*!=[[:space:]]*E_ZCL_CBET_CLUSTER_CUSTOM' "$EVENT_HANDLER"; then
+    echo "raw forwarding broadly excludes ordinary CLUSTER_CUSTOM callbacks" >&2
+    exit 1
+fi
+awk '
+    /^PRIVATE void APP_ZCL_cbEndpointCallback/ && $0 !~ /;/ { body = 1; next }
+    body && /^}/                               { body = 0 }
+    !body                                      { next }
+    /^[[:space:]]*if \(psEvent == NULL\)/ {
+        if (!event_null_guard) event_null_guard = NR
+    }
+    /psEvent->pZPSevent != NULL/ {
+        if (!zps_null_guard) zps_null_guard = NR
+    }
+    /psEvent->pZPSevent->/ {
+        if (!zps_deref) zps_deref = NR
+    }
+    /vHandleGreenPowerEvent\(psCallBackMessage\);/ {
+        if (!gp_handle) gp_handle = NR
+    }
+    /^#ifdef[[:space:]]+CLD_GREENPOWER$/ {
+        if (!gp_guard) gp_guard = NR
+    }
+    /^#endif/ {
+        if (gp_guard && !gp_guard_end) gp_guard_end = NR
+    }
+    /u8RawMode[[:space:]]*==[[:space:]]*RAW_MODE_ON/ {
+        if (!raw) raw = NR
+    }
+    /if \(psApsDataEvent == NULL\)/ {
+        if (!raw_aps_guard) raw_aps_guard = NR
+    }
+    /tmpSqn/ {
+        if (!tmp_sqn) tmp_sqn = NR
+    }
+    /Znc_vSendDataIndicationToHost\(psApsDataEvent,/ {
+        if (!raw_forward) raw_forward = NR
+    }
+    END {
+        if (!event_null_guard || !zps_null_guard || !zps_deref ||
+            !gp_guard || !gp_guard_end ||
+            !gp_handle || !raw || !raw_aps_guard || !tmp_sqn || !raw_forward)
+            exit 1
+        if (event_null_guard >= gp_handle) exit 1
+        if (gp_guard >= gp_handle || gp_handle >= gp_guard_end) exit 1
+        if (gp_handle >= zps_null_guard || gp_handle >= zps_deref) exit 1
+        if (zps_null_guard >= zps_deref) exit 1
+        if (gp_handle >= raw || gp_handle >= tmp_sqn) exit 1
+        if (raw_aps_guard >= tmp_sqn || raw_aps_guard >= raw_forward) exit 1
+    }
+' "$EVENT_HANDLER" || {
+    echo "Green Power/raw callback safety ordering regressed" >&2
+    exit 1
+}
+
+# The raw forwarding allow-list is intentionally expressed as exclusions for
+# parsed/duplicate callback types. Its send remains reachable for an ordinary
+# APS-backed E_ZCL_CBET_CLUSTER_CUSTOM because that type is not excluded.
+grep -A24 'u8RawMode == RAW_MODE_ON' "$EVENT_HANDLER" \
+    | grep -q 'Znc_vSendDataIndicationToHost(psApsDataEvent, au8LinkTxBuffer)'
+
+# 5. Host SET/GET must keep writing/reading the shared struct directly, i.e.
 #    never through the vetoed ZCL Write Attributes path.
 grep -Eq 'sZigateTimeServerCluster\.utctTime[[:space:]]*=' "$ZNC_CMDS"
 grep -Eq 'sZigateTimeServerCluster\.utctTime[[:space:]]*\+\+[[:space:]]*;' "$START"
