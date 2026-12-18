@@ -33,9 +33,9 @@ without this source change: its BIN SHA-256 stays
 Two clean pinned-BA2 builds of the hub image produced:
 
 ```
-text=268228 data=2104 bss=30589; linker RAM margin=76 bytes
-BIN size 270340 bytes (ends 24572 bytes below the flash TCLK sector at 0x48000)
-BIN sha256 670324f72662610037f988f22ec32b08327b64172a407772cc2762f5985307bc
+text=268244 data=2104 bss=30589; linker RAM margin=76 bytes
+BIN size 270356 bytes (ends 24556 bytes below the flash TCLK sector at 0x48000)
+BIN sha256 59a9f8da648340aedd0748bcb9c36171eade4df8766ea2e3b6ba103ad74b46be
 DIAG capability bitmap 0x00000000001DC60F, DIAG_FW_BUILD_ID=0x011CC53E
 hub capability bitmap 0x000003FF
 ```
@@ -67,7 +67,7 @@ the existing diagnostic TX buffer or the caller's stack.
 
 | Request → response | Lengths (req / rsp) | Purpose |
 |---|---|---|
-| `0x0D30` → `0x8D30` HUB_INFO | 5 / 57 | ABI, build, capabilities, session nonce, IEEE, link, table sizes |
+| `0x0D30` → `0x8D30` HUB_INFO | 5 / 61 | ABI, build, capabilities, session nonce, IEEE, link, table sizes, RF module variant |
 | `0x0D31` → `0x8D31` HUB_SET_MODE | 4 / 5 | passthrough of ZCL and/or ZDO indications |
 | `0x0D32` → `0x8D32` HUB_APS_SEND | 22+n / 7 | APS data with explicit addressing, broadcast class, ack, profile check |
 | `0x0D33` → `0x8D33` HUB_NET_STATE | 3 / 41 | network parameters, NWK frame counter, table usage |
@@ -111,6 +111,9 @@ Request: `version, token:u16, host_abi_major, host_abi_minor`.
 | 47 | stack's nominal unfragmented payload (`ZPS_u8AplGetMaxPayloadSize`) |
 | 48 | table sizes: neighbours, 49 children, 50 routes, 51 address map, 52 MAC table, 53 flash TCLK slots, 54 APS key table, 55 groups |
 | 56 | current mode flags |
+| 57 | RF module variant (`RF_MODULE`, [RF_MODULE_VARIANTS.md](RF_MODULE_VARIANTS.md)); 0 = `LEGACY` |
+| 58 | module flags (bit0 FEM control, bit1 ETSI, bit2 FCC, bit3 NXP table, bit7 legacy HPM05 without limits) |
+| 59 | TX limit on channels 11–25:i8 (dBm chip drive), 60 on channel 26:i8 |
 
 Hub capability bits: 0 ZCL passthrough, 1 ZDO passthrough, 2 HUB_APS_SEND,
 3 broadcast classes, 4 table pages, 5 link keys, 6 restore core, 7 restore
@@ -365,7 +368,7 @@ this.
 
 - `tests/host/run.sh` compiles the firmware's `hub_ncp.c` unchanged with the
   host compiler, against the same SDK headers, defines and generated
-  configuration. It runs 420 checks of every layout, length, validation path,
+  configuration. It runs 427 checks of every layout, length, validation path,
   APDU ownership, broadcast class, the restore bookkeeping and the counter
   floors. CI runs it after the hub build.
 - `scripts/check.sh` pins the invariants:

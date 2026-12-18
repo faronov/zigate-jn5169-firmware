@@ -80,6 +80,7 @@ framing and the trailing LQI byte streamed by `vSL_WriteMessage()`. Struct versi
 | `0x0806` → `0x8806` | Legacy TX SET: req 1; successful rsp 2 (`six_bit_code, legacy_mapped_level`). Also emits outer `0x8000`; failed SET emits no `0x8806`. |
 | `0x0807` → `0x8807` | Legacy TX GET: empty req; successful rsp 2 with the same representation, plus outer `0x8000`. |
 | `0x0B00` → `0x8B00`, `0x0B01` → `0x8B01`, `0x0B02` | Unsafe legacy raw-PDM dump/restore/activate commands. Not dispatched by default; available only with `INSECURE_DEV_RAW_PDM=1` and `OCB_TYPED_SUPPORT=0`. |
+| `0x0D2D` → `0x8D2D` | RF module report, only in `RF_MODULE` variant builds (capability bit 21): empty req; rsp 27 (`version, status, variant, flags, tx_max:i8, tx_max_ch26:i8, cca, name[20]`). See [`docs/RF_MODULE_VARIANTS.md`](docs/RF_MODULE_VARIANTS.md). |
 | `0x0D30`…`0x0D39` → `0x8D30`…`0x8D39`, unsolicited `0x8D35`, `0x8D3F` | Hub NCP ABI 1.0, only in the separate `HUB_NCP=1` image: passthrough, strict APS send, network state, table pages, install-code keys and an EXPERIMENTAL restore. See [`docs/HUB_NCP_ABI.md`](docs/HUB_NCP_ABI.md). |
 
 Diagnostic capability bits are: groups bit 0, neighbours bit 1, routes bit 2,
@@ -140,9 +141,27 @@ gap analysis against the hub's coordinator contract is in
 
 ```
 HUB_NCP=1 (implies OCB_KEY_EXPORT_RESTORE_EXPERIMENTAL=1)
-BIN sha256 670324f72662610037f988f22ec32b08327b64172a407772cc2762f5985307bc
-text=268228 data=2104 bss=30589; linker RAM margin=76 bytes
+BIN sha256 59a9f8da648340aedd0748bcb9c36171eade4df8766ea2e3b6ba103ad74b46be
+text=268244 data=2104 bss=30589; linker RAM margin=76 bytes
 ```
+
+### RF module variants (`RF_MODULE=…`)
+
+The stock image boots every JN5169 in NXP's JN5168-M05 high-power mode. That
+mode turns on the PA/LNA control outputs, and the image never sets TX power
+limits, so a module with an external front end can be overdriven. An
+`RF_MODULE` build applies the module's own limits and front-end control:
+
+- NXP JN5169-001-M00/M03 (ETSI, FCC) and M06 (FCC, PA/LNA), through NXP's
+  `vAHI_ModuleConfigure`;
+- Ebyte E75-2G4M10S;
+- the Aqara ZHWG11LM's SKY66112-11 front end (values credited to
+  Lumi-Router-JN5169).
+
+A variant build refuses TX power settings above the module's limit and
+reports the variant through `0x0D2D`/`0x8D2D` and HUB_INFO. The default
+`LEGACY` keeps the stock image byte for byte. See
+[`docs/RF_MODULE_VARIANTS.md`](docs/RF_MODULE_VARIANTS.md).
 
 ### TX-power fields: two intentionally different representations
 
@@ -226,6 +245,9 @@ OCB_TYPED_SUPPORT=0 sh scripts/build.sh all
 # Insecure bench-only legacy raw-PDM commands; incompatible with typed OCB.
 OCB_TYPED_SUPPORT=0 INSECURE_DEV_RAW_PDM=1 sh scripts/build.sh all
 
+# A module variant (docs/RF_MODULE_VARIANTS.md), e.g. NXP's PA/LNA module.
+RF_MODULE=JN5169_M06_FCC sh scripts/build.sh all
+
 # Hub NCP image (docs/HUB_NCP_ABI.md); host tests of its ABI afterwards.
 HUB_NCP=1 sh scripts/build.sh all
 sh tests/host/run.sh
@@ -233,7 +255,7 @@ sh tests/host/run.sh
 
 The Makefile rejects experimental OCB without typed OCB and rejects raw PDM
 with either typed or experimental OCB. It also rejects `HUB_NCP=1` without
-experimental OCB.
+experimental OCB, and unknown `RF_MODULE` values.
 
 Reproducibility: the wrapper pins `LC_ALL=C`, `TZ=UTC`, and
 `SOURCE_DATE_EPOCH`.
