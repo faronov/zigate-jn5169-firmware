@@ -1,0 +1,52 @@
+#!/bin/sh
+###############################################################################
+# Host tests of the Hub NCP ABI: compiles the firmware's hub_ncp.c unchanged
+# with the host C compiler, against the same SDK headers, defines and
+# generated zps_gen.h/pdum_gen.h as the HUB_NCP=1 firmware build, and links
+# it with tests/host/hub_ncp_host_test.c (fakes of the stack calls it makes).
+#
+# Needs the generated headers: run `HUB_NCP=1 sh scripts/build.sh all` first
+# (CI does). The include/define flags are taken from `make -n` so they cannot
+# drift from the firmware build.
+###############################################################################
+set -eu
+
+ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
+BUILD_DIR="$ROOT/app/Build/ZigbeeNodeControlBridge"
+SRC_DIR="$ROOT/app/Source/ZigbeeNodeControlBridge"
+CC=${CC:-cc}
+OUT=${TMPDIR:-/tmp}/hub_ncp_host_test.$$
+
+if [ ! -f "$SRC_DIR/zps_gen.h" ] || [ ! -f "$SRC_DIR/pdum_gen.h" ]; then
+    echo "ERROR: generated zps_gen.h/pdum_gen.h missing; build HUB_NCP=1 first" >&2
+    exit 2
+fi
+
+FLAGS=$(cd "$BUILD_DIR" && make -n -B hub_ncp.o \
+    SDK_BASE_DIR="$ROOT" \
+    TOOL_COMMON_BASE_DIR="${TOOLCHAIN_ROOT:-$HOME/toolchains}" \
+    TOOLCHAIN_PATH="${TOOLCHAIN_PATH:-ba-elf-ba2}" \
+    JENNIC_CHIP=JN5169 JENNIC_CHIP_FAMILY=JN516x NODE=COORDINATOR BAUD=115200 \
+    GP_SUPPORT=1 LEGACY=1 R23_UPDATES=0 WWAH=0 OTA=0 TRACE=0 DEBUG=NONE \
+    DISABLE_LTO=1 INSECURE_DEV_RAW_PDM=0 OCB_TYPED_SUPPORT=1 \
+    OCB_KEY_EXPORT_RESTORE_EXPERIMENTAL=1 HUB_NCP=1 2>/dev/null \
+    | grep -- '-c -o hub_ncp.o' \
+    | tr ' ' '\n' | grep -E '^-[ID]' | tr '\n' ' ')
+
+if [ -z "$FLAGS" ]; then
+    echo "ERROR: could not extract the hub_ncp.o compile flags" >&2
+    exit 2
+fi
+
+# -fgnu89-inline: the SDK's INLINE is `extern inline` with GNU89 meaning
+# (BA2 GCC 4.7); -fshort-enums: the firmware's enum ABI.
+# shellcheck disable=SC2086
+"$CC" -std=gnu99 -fgnu89-inline -fshort-enums -O1 -g \
+    -fno-stack-protector -D_FORTIFY_SOURCE=0 -w \
+    $FLAGS -I"$SRC_DIR" \
+    "$SRC_DIR/hub_ncp.c" "$ROOT/tests/host/hub_ncp_host_test.c" \
+    -o "$OUT"
+"$OUT"
+status=$?
+rm -f "$OUT"
+exit $status
