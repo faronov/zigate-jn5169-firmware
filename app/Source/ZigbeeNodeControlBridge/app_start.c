@@ -99,6 +99,12 @@
 
 #include "pdm_flash.h"
 
+#include "rf_module.h"
+
+#ifdef HUB_NCP
+#include "hub_ncp.h"
+#endif
+
 /****************************************************************************/
 /***        Macro Definitions                                             ***/
 /****************************************************************************/
@@ -344,7 +350,13 @@ PUBLIC void vAppMain(void)
 
 #if (JENNIC_CHIP_FAMILY == JN516x)
     vAHI_WatchdogException ( TRUE );
+#ifdef RF_MODULE_ID
+    /* RF_MODULE build variant: the module's compliance limits and front-end
+     * control (rf_module.h) instead of the stock HPM05 call. */
+    RFMODULE_vConfigure();
+#else
     vAppApiSetHighPowerMode(bPowerCEFCC, TRUE);
+#endif
 
 #else
     vAHI_WatchdogException ( TRUE , vWatchdogHandler );
@@ -435,6 +447,11 @@ PUBLIC void vAppMain(void)
                           ( uint8* ) &sZllState.eNodeState,
                           0 );
     }
+#ifdef HUB_NCP
+    /* After the stock restart frame: a session nonce and the hub ready
+     * event. Hub modes start off after every reset. */
+    HUBNCP_vBoot();
+#endif
     APP_vMainLoop();
 
 }

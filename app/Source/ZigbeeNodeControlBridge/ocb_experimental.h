@@ -91,4 +91,9 @@ PUBLIC void OCBEXP_vHandleRestoreUnavailable(uint16 u16Type, uint16 u16RspType,
 PUBLIC void OCBEXP_vHandleStatus(uint16 u16Len, const uint8 *pu8Rx);
 PUBLIC void OCBEXP_vHandleAbort(uint16 u16Len, const uint8 *pu8Rx);
 
+/* For the hub NCP restore commands (hub_ncp.c): the same 30-second unlock,
+ * bound to the CHALLENGE transaction ID. */
+PUBLIC bool_t OCBEXP_bIsUnlocked(uint32 u32Transaction);
+PUBLIC void OCBEXP_vLock(void);
+
 #endif

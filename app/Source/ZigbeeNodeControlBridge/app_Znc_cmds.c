@@ -83,6 +83,10 @@
 #ifdef OCB_KEY_EXPORT_RESTORE_EXPERIMENTAL
 #include "ocb_experimental.h"
 #endif
+#ifdef HUB_NCP
+#include "hub_ncp.h"
+#endif
+#include "rf_module.h"
 
 //FRED IASWD
 #include "IASWD.h"
@@ -462,6 +466,14 @@ PUBLIC void APP_vProcessIncomingSerialCommands ( uint8    u8RxByte )
 
         vLog_Printf(TRACE_APP,LOG_DEBUG, "\nPacket Type %x \n",u16PacketType );
 
+#ifdef HUB_NCP
+        /* Hub NCP ABI 0x0D30..0x0D39: handled completely, including the
+         * outer 0x8000 status, so the stock tail below must not run. */
+        if (HUBNCP_bHandleCommand(u16PacketType, u16PacketLength, au8LinkRxBuffer))
+        {
+            return;
+        }
+#endif
 
         switch ( u16PacketType )
         {
@@ -930,10 +942,24 @@ PUBLIC void APP_vProcessIncomingSerialCommands ( uint8    u8RxByte )
 
             case (E_SL_MSG_SET_CE_FCC):
             {
+#ifdef RF_MODULE_ID
+                /* The RF front end and its limits are fixed by the
+                 * RF_MODULE build variant; a host must not switch them. */
+                u8Status = E_SL_MSG_STATUS_INCORRECT_PARAMETERS;
+#else
                 bPowerCEFCC     =   au8LinkRxBuffer [ 0 ];
                 vAppApiSetHighPowerMode(bPowerCEFCC, TRUE);
+#endif
             }
             break;
+#ifdef RF_MODULE_ID
+            case (E_SL_MSG_RF_MODULE_REQ):
+            {
+                RFMODULE_vHandleInfo(u16PacketLength);
+                return;
+            }
+            break;
+#endif
 				case (E_SL_MSG_SET_FLOW_CONTROL):
 			{
 				bCtrlFlow     =   au8LinkRxBuffer [ 0 ];

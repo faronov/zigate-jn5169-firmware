@@ -77,6 +77,9 @@
 #ifdef APP_AHI_CONTROL
 #include "app_ahi_commands.h"
 #endif
+#ifdef HUB_NCP
+#include "hub_ncp.h"
+#endif
 
 #include "zps_struct.h"
 
@@ -1848,6 +1851,19 @@ PUBLIC void APP_vBdbCallback(BDB_tsBdbEvent *psBdbEvent)
                     ZPS_EVENT_NWK_STARTED)
             {
                 APP_vAHINotifyNetworkStarted();
+            }
+#endif
+#ifdef HUB_NCP
+            HUBNCP_vObserveStackEvent(&psBdbEvent->uEventData.sZpsAfEvent.sStackEvent);
+            /* Passthrough (off unless the host enabled it this session): the
+             * indication goes to the host as 0x8D35 and bypasses the ZCL
+             * library and the typed ZDO/ZCL formatters, so the firmware sends
+             * no default responses, OTA or other ZCL answers of its own. The
+             * GP endpoint is excluded inside HUBNCP_bPassthrough(). */
+            if (HUBNCP_bPassthrough(psBdbEvent->uEventData.sZpsAfEvent.u8EndPoint,
+                                    &psBdbEvent->uEventData.sZpsAfEvent.sStackEvent))
+            {
+                break;
             }
 #endif
             if ( psBdbEvent->uEventData.sZpsAfEvent.u8EndPoint ==  0 )
