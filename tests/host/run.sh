@@ -38,10 +38,20 @@ if [ -z "$FLAGS" ]; then
     exit 2
 fi
 
-# -fgnu89-inline: the SDK's INLINE is `extern inline` with GNU89 meaning
-# (BA2 GCC 4.7); -fshort-enums: the firmware's enum ABI.
+# The SDK's INLINE (jendefs.h) is `extern inline` when __GNUC__ < 5 (BA2 GCC
+# 4.7, and clang, which reports 4) and plain `inline` for GCC >= 5. Either
+# way the SDK's wrappers must stay inline-only, with no external definition
+# per translation unit: GNU89 semantics for the first, the C99 default for
+# the second. -fshort-enums: the firmware's enum ABI.
+GNUC_MAJOR=$(echo __GNUC__ | "$CC" -E -P -x c - 2>/dev/null | tr -d ' \n')
+if [ "${GNUC_MAJOR:-0}" -lt 5 ]; then
+    INLINE_FLAG=-fgnu89-inline
+else
+    INLINE_FLAG=
+fi
+
 # shellcheck disable=SC2086
-"$CC" -std=gnu99 -fgnu89-inline -fshort-enums -O1 -g \
+"$CC" -std=gnu99 $INLINE_FLAG -fshort-enums -O1 -g \
     -fno-stack-protector -D_FORTIFY_SOURCE=0 -w \
     $FLAGS -I"$SRC_DIR" \
     "$SRC_DIR/hub_ncp.c" "$ROOT/tests/host/hub_ncp_host_test.c" \
