@@ -119,7 +119,7 @@ jobs:
       - name: Verify hub firmware
         working-directory: app/Build/ZigbeeNodeControlBridge
         run: |
-          echo "670324f72662610037f988f22ec32b08327b64172a407772cc2762f5985307bc  $FIRMWARE_BASENAME.bin" | sha256sum --check
+          echo "59a9f8da648340aedd0748bcb9c36171eade4df8766ea2e3b6ba103ad74b46be  $FIRMWARE_BASENAME.bin" | sha256sum --check
           sha256sum "$FIRMWARE_BASENAME.elf"
           "$RUNNER_TEMP/ba2-toolchain/ba-elf-ba2/bin/ba-elf-size" "$FIRMWARE_BASENAME.elf"
 
@@ -133,3 +133,61 @@ jobs:
             app/Build/ZigbeeNodeControlBridge/${{ env.FIRMWARE_BASENAME }}.map
           if-no-files-found: error
           retention-days: 14
+
+  build-variants:
+    # RF module variants (docs/RF_MODULE_VARIANTS.md): every variant builds
+    # and passes the source/ABI invariants against its own image. Hashes are
+    # printed, not pinned; the qualified LEGACY image is pinned above.
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { rf_module: JN5169_M00_ETSI, hub_ncp: "0" }
+          - { rf_module: JN5169_M03_ETSI, hub_ncp: "0" }
+          - { rf_module: JN5169_M00_FCC, hub_ncp: "0" }
+          - { rf_module: JN5169_M03_FCC, hub_ncp: "0" }
+          - { rf_module: JN5169_M06_FCC, hub_ncp: "0" }
+          - { rf_module: EBYTE_E75_ETSI, hub_ncp: "0" }
+          - { rf_module: EBYTE_E75_FCC, hub_ncp: "0" }
+          - { rf_module: ZHWG11LM_SKY66112, hub_ncp: "0" }
+          - { rf_module: ZHWG11LM_SKY66112, hub_ncp: "1" }
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install generator dependencies
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install "xmltodict==0.13.0" lxml
+
+      - name: Download pinned BA2 toolchain
+        env:
+          TOOLCHAIN_URL: https://github.com/openlumi/BA2-toolchain/releases/download/${{ env.BA2_TOOLCHAIN_TAG }}/${{ env.BA2_TOOLCHAIN_ARCHIVE }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/ba2-toolchain"
+          curl --fail --location --retry 3 \
+            --output "$RUNNER_TEMP/$BA2_TOOLCHAIN_ARCHIVE" \
+            "$TOOLCHAIN_URL"
+          echo "$BA2_TOOLCHAIN_SHA256  $RUNNER_TEMP/$BA2_TOOLCHAIN_ARCHIVE" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/$BA2_TOOLCHAIN_ARCHIVE" \
+            -C "$RUNNER_TEMP/ba2-toolchain"
+
+      - name: Build variant
+        env:
+          TOOLCHAIN_ROOT: ${{ runner.temp }}/ba2-toolchain
+          RF_MODULE: ${{ matrix.rf_module }}
+          HUB_NCP: ${{ matrix.hub_ncp }}
+        run: |
+          sh scripts/build.sh clean
+          sh scripts/build.sh all
+
+      - name: Verify source and ABI invariants against the variant image
+        env:
+          TOOLCHAIN_ROOT: ${{ runner.temp }}/ba2-toolchain
+        run: sh scripts/check.sh
+
+      - name: Report variant image
+        working-directory: app/Build/ZigbeeNodeControlBridge
+        run: |
+          sha256sum "$FIRMWARE_BASENAME.bin"
+          "$RUNNER_TEMP/ba2-toolchain/ba-elf-ba2/bin/ba-elf-size" "$FIRMWARE_BASENAME.elf"

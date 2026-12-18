@@ -37,6 +37,8 @@
 #define CUSTOM_DIAG_H_
 
 #include <jendefs.h>
+/* RF_MODULE_ID must be known identically wherever DIAG_CAP_BITMAP is used. */
+#include "rf_module.h"
 
 /****************************************************************************/
 /***        Protocol / capability constants                               ***/
@@ -246,6 +248,9 @@
  * Only HUB_NCP=1 builds, which are also experimental key-export builds. It
  * does not imply BackupCapable: bit 17 stays clear until HIL qualification. */
 #define DIAG_CAP_BIT_HUB_NCP            (((uint64)1U) << 20)
+/* RF module report 0x0D2D/0x8D2D (rf_module.h): only RF_MODULE variant
+ * builds, whose TX limits and front-end control are fixed at build time. */
+#define DIAG_CAP_BIT_RF_MODULE          (((uint64)1U) << 21)
 
 /* Green Power proxy commissioning (0x0D17/0x8D17) is built only when the GP
  * cluster itself is compiled in. DIAG_HAVE_GP_COMMISSIONING is the single
@@ -282,6 +287,12 @@
 #define DIAG_CAP_HUB_BITMAP             (((uint64)0U))
 #endif
 
+#ifdef RF_MODULE_ID
+#define DIAG_CAP_RF_MODULE_BITMAP       DIAG_CAP_BIT_RF_MODULE
+#else
+#define DIAG_CAP_RF_MODULE_BITMAP       (((uint64)0U))
+#endif
+
 #define DIAG_CAP_BITMAP                 ( DIAG_CAP_BIT_GROUPS       \
                                         | DIAG_CAP_BIT_NEIGHBOURS   \
                                         | DIAG_CAP_BIT_ROUTES       \
@@ -292,6 +303,7 @@
                                         | DIAG_CAP_OCB_BITMAP       \
                                         | DIAG_CAP_OCB_EXPERIMENTAL_BITMAP \
                                         | DIAG_CAP_HUB_BITMAP       \
+                                        | DIAG_CAP_RF_MODULE_BITMAP \
                                         | DIAG_CAP_BIT_RESET_DIAGNOSTICS \
                                         | DIAG_CAP_BIT_RESET_CONTEXT )
 

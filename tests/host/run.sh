@@ -59,4 +59,21 @@ fi
 "$OUT"
 status=$?
 rm -f "$OUT"
+[ $status -eq 0 ] || exit $status
+
+# RF module variants: rf_module.c with NXP's own AHI_ModuleConfiguration.c,
+# once per variant (docs/RF_MODULE_VARIANTS.md).
+for variant in JN5169_M00_ETSI JN5169_M03_ETSI JN5169_M00_FCC JN5169_M03_FCC \
+               JN5169_M06_FCC EBYTE_E75_ETSI EBYTE_E75_FCC ZHWG11LM_SKY66112; do
+    # shellcheck disable=SC2086
+    "$CC" -std=gnu99 $INLINE_FLAG -fshort-enums -O1 -g \
+        -fno-stack-protector -D_FORTIFY_SOURCE=0 -w \
+        $FLAGS -DRF_MODULE_$variant -I"$SRC_DIR" \
+        "$SRC_DIR/rf_module.c" \
+        "$ROOT/Components/HardwareAPI/Source/AHI_ModuleConfiguration.c" \
+        "$ROOT/tests/host/rf_module_host_test.c" \
+        -o "$OUT"
+    "$OUT" || status=1
+    rm -f "$OUT"
+done
 exit $status

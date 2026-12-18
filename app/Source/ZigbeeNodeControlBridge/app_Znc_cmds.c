@@ -86,6 +86,7 @@
 #ifdef HUB_NCP
 #include "hub_ncp.h"
 #endif
+#include "rf_module.h"
 
 //FRED IASWD
 #include "IASWD.h"
@@ -941,10 +942,24 @@ PUBLIC void APP_vProcessIncomingSerialCommands ( uint8    u8RxByte )
 
             case (E_SL_MSG_SET_CE_FCC):
             {
+#ifdef RF_MODULE_ID
+                /* The RF front end and its limits are fixed by the
+                 * RF_MODULE build variant; a host must not switch them. */
+                u8Status = E_SL_MSG_STATUS_INCORRECT_PARAMETERS;
+#else
                 bPowerCEFCC     =   au8LinkRxBuffer [ 0 ];
                 vAppApiSetHighPowerMode(bPowerCEFCC, TRUE);
+#endif
             }
             break;
+#ifdef RF_MODULE_ID
+            case (E_SL_MSG_RF_MODULE_REQ):
+            {
+                RFMODULE_vHandleInfo(u16PacketLength);
+                return;
+            }
+            break;
+#endif
 				case (E_SL_MSG_SET_FLOW_CONTROL):
 			{
 				bCtrlFlow     =   au8LinkRxBuffer [ 0 ];

@@ -67,7 +67,7 @@
 #define HUBNCP_RESTORE_FINISH_REQ_LEN     (6U)
 
 /* Exact response lengths. */
-#define HUBNCP_INFO_RSP_LEN               (57U)
+#define HUBNCP_INFO_RSP_LEN               (61U)
 #define HUBNCP_SET_MODE_RSP_LEN           (5U)
 #define HUBNCP_APS_SEND_RSP_LEN           (7U)
 #define HUBNCP_NET_STATE_RSP_LEN          (41U)

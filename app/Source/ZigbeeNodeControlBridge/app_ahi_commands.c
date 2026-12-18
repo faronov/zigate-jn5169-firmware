@@ -35,6 +35,7 @@
 #include "PDM.h"
 #include "dbg.h"
 #include "app_ahi_commands.h"
+#include "rf_module.h"
 
 /****************************************************************************/
 /***        Macro Definitions                                             ***/
@@ -213,6 +214,14 @@ PUBLIC void APP_vAHIServicePersistedTxPower(void)
 
 PRIVATE bool_t bAPP_AHIIsValidTxPower(uint8 u8TxPower)
 {
+#ifdef RF_MODULE_ID
+    /* Never above the RF module variant's limit: neither a host SET nor a
+     * record persisted by another build may overdrive a front end. */
+    if (!RFMODULE_bTxPowerAllowed(u8TxPower))
+    {
+        return FALSE;
+    }
+#endif
     return (u8TxPower <= 0x0A ||
             (u8TxPower >= 0x20 && u8TxPower <= 0x3F));
 }

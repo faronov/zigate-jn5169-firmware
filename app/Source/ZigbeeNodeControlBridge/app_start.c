@@ -99,6 +99,8 @@
 
 #include "pdm_flash.h"
 
+#include "rf_module.h"
+
 #ifdef HUB_NCP
 #include "hub_ncp.h"
 #endif
@@ -348,7 +350,13 @@ PUBLIC void vAppMain(void)
 
 #if (JENNIC_CHIP_FAMILY == JN516x)
     vAHI_WatchdogException ( TRUE );
+#ifdef RF_MODULE_ID
+    /* RF_MODULE build variant: the module's compliance limits and front-end
+     * control (rf_module.h) instead of the stock HPM05 call. */
+    RFMODULE_vConfigure();
+#else
     vAppApiSetHighPowerMode(bPowerCEFCC, TRUE);
+#endif
 
 #else
     vAHI_WatchdogException ( TRUE , vWatchdogHandler );

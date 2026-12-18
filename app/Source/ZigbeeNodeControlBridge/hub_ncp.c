@@ -39,6 +39,7 @@
 #include "rnd_pub.h"
 #include "zcl_options.h"
 #include "custom_diag.h"
+#include "rf_module.h"
 #include "ocb_experimental.h"
 #include "zigate_apdu_diag.h"
 #include "hub_ncp.h"
@@ -385,6 +386,11 @@ PRIVATE void vHubHandleInfo(uint16 u16Len, const uint8 *pu8Rx)
     ZNC_BUF_U8_UPD  (&pu8Tx[u8Length], u8Keys,                  u8Length);
     ZNC_BUF_U8_UPD  (&pu8Tx[u8Length], u8Groups,                u8Length);
     ZNC_BUF_U8_UPD  (&pu8Tx[u8Length], s_u8Mode,                u8Length);
+    /* RF module variant (rf_module.h): which limits this image enforces. */
+    ZNC_BUF_U8_UPD  (&pu8Tx[u8Length], RFMODULE_ID_VALUE,       u8Length);
+    ZNC_BUF_U8_UPD  (&pu8Tx[u8Length], RFMODULE_FLAGS,          u8Length);
+    ZNC_BUF_U8_UPD  (&pu8Tx[u8Length], (uint8)(int8)RFMODULE_TX_MAX,      u8Length);
+    ZNC_BUF_U8_UPD  (&pu8Tx[u8Length], (uint8)(int8)RFMODULE_TX_MAX_CH26, u8Length);
     vSL_WriteMessage(E_SL_MSG_HUB_INFO_RSP, u8Length, pu8Tx, 0);
 }
 

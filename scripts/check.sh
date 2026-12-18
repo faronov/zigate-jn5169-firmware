@@ -817,6 +817,37 @@ grep -qi '0x8D35' "$HUB_DOC"
 grep -qi '0x8D3F' "$HUB_DOC"
 grep -q 'not hardware-qualified' "$HUB_DOC"
 
+# RF module variants (docs/RF_MODULE_VARIANTS.md): LEGACY stays the default
+# image; NXP modules use NXP's own table, whose entries must equal the
+# limits this firmware reports and enforces (the host tests compile NXP's
+# file for every variant; these greps pin the table lines themselves).
+RF_H=app/Source/ZigbeeNodeControlBridge/rf_module.h
+RF_C=app/Source/ZigbeeNodeControlBridge/rf_module.c
+RF_DOC=docs/RF_MODULE_VARIANTS.md
+NXP_MODULES=Components/HardwareAPI/Source/AHI_ModuleConfiguration.c
+grep -Eq '^RF_MODULE[[:space:]]+\?= LEGACY$' "$MAKEFILE"
+grep -q 'RF_MODULE=$(RF_MODULE) is not one of' "$MAKEFILE"
+if make -s -C app/Build/ZigbeeNodeControlBridge RF_MODULE=BOGUS -n all >/dev/null 2>&1; then
+    echo "Makefile accepted an unknown RF_MODULE" >&2
+    exit 1
+fi
+grep -q 'vAppApiSetComplianceLimits(8, 8, 48);' "$NXP_MODULES"
+grep -q 'vAppApiSetComplianceLimits(8, 4, 48);' "$NXP_MODULES"
+grep -q 'vAppApiSetComplianceLimits(0, -10, 81);' "$NXP_MODULES"
+grep -A8 'RF_MODULE_ZHWG11LM_SKY66112)' "$RF_H" | grep -Eq 'RF_MODULE_ID[[:space:]]+\(8U\)'
+grep -A8 'RF_MODULE_ZHWG11LM_SKY66112)' "$RF_H" | grep -Eq 'RFMODULE_TX_MAX[[:space:]]+\(-2\)'
+grep -A8 'RF_MODULE_ZHWG11LM_SKY66112)' "$RF_H" | grep -Eq 'RFMODULE_TX_MAX_CH26[[:space:]]+\(-10\)'
+grep -A8 'RF_MODULE_ZHWG11LM_SKY66112)' "$RF_H" | grep -Eq 'RFMODULE_CCA[[:space:]]+\(97U\)'
+grep -q 'vAHI_HighPowerModuleEnable(FALSE, FALSE);' "$RF_C"
+grep -A6 'case (E_SL_MSG_SET_CE_FCC):' "$ZNC_CMDS" | grep -q 'u8Status = E_SL_MSG_STATUS_INCORRECT_PARAMETERS;'
+grep -A4 'PRIVATE bool_t bAPP_AHIIsValidTxPower(uint8 u8TxPower)$' "$AHI" | grep -q '#ifdef RF_MODULE_ID'
+grep -q 'RFMODULE_bTxPowerAllowed(u8TxPower)' "$AHI"
+grep -Eq '#define[[:space:]]+DIAG_CAP_BIT_RF_MODULE[[:space:]]+\(\(\(uint64\)1U\)[[:space:]]*<<[[:space:]]*21\)' "$HEADER"
+grep -q '#include "rf_module.h"' "$HEADER"
+grep -qi '0x0D2D.*0x8D2D' "$RF_DOC"
+grep -q 'Lumi-Router-JN5169' "$RF_DOC"
+grep -q 'no code was copied' "$RF_DOC"
+
 # Every image must end below the flash TCLK credential area (sector 9 of
 # 32 KiB, app_start.c), which the stack writes at run time.
 BIN=app/Build/ZigbeeNodeControlBridge/ZigbeeNodeControlBridge_JN5169_GP_Proxy_COORDINATOR_115200.bin

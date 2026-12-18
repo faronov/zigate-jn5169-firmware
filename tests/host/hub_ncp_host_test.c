@@ -435,6 +435,16 @@ static void test_info(void)
     CHECK_EQ(d[54], 1);
     CHECK_EQ(d[55], 5);
     CHECK_EQ(d[56], 0);                 /* mode */
+    CHECK_EQ(d[57], RFMODULE_ID_VALUE);
+    CHECK_EQ(d[58], RFMODULE_FLAGS);
+    CHECK_EQ((int8)d[59], RFMODULE_TX_MAX);
+    CHECK_EQ((int8)d[60], RFMODULE_TX_MAX_CH26);
+#ifndef RF_MODULE_ID
+    /* The default build reports the legacy, unlimited configuration. */
+    CHECK_EQ(d[57], 0);
+    CHECK_EQ(d[58], RFMODULE_FLAG_LEGACY_HPM);
+    CHECK_EQ(d[59], 10);
+#endif
 }
 
 static void test_set_mode(void)
