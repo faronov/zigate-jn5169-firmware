@@ -1466,6 +1466,18 @@ PUBLIC void CUSTOMDIAG_vHandleGPCommission(uint16 u16Len, const uint8 *pu8Rx)
 }
 #endif /* DIAG_HAVE_GP_COMMISSIONING */
 
+#ifdef HUB_NCP
+PUBLIC uint8 *CUSTOMDIAG_pu8SharedTxBuffer(void)
+{
+    return s_au8DiagTx;
+}
+
+PUBLIC uint8 CUSTOMDIAG_u8BootResetReason(void)
+{
+    return s_u8BootResetReason;
+}
+#endif /* HUB_NCP */
+
 /****************************************************************************/
 /***        END OF FILE                                                   ***/
 /****************************************************************************/

@@ -99,6 +99,10 @@
 
 #include "pdm_flash.h"
 
+#ifdef HUB_NCP
+#include "hub_ncp.h"
+#endif
+
 /****************************************************************************/
 /***        Macro Definitions                                             ***/
 /****************************************************************************/
@@ -435,6 +439,11 @@ PUBLIC void vAppMain(void)
                           ( uint8* ) &sZllState.eNodeState,
                           0 );
     }
+#ifdef HUB_NCP
+    /* After the stock restart frame: a session nonce and the hub ready
+     * event. Hub modes start off after every reset. */
+    HUBNCP_vBoot();
+#endif
     APP_vMainLoop();
 
 }

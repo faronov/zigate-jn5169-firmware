@@ -143,6 +143,19 @@ endif
 CFLAGS += -DOCB_KEY_EXPORT_RESTORE_EXPERIMENTAL
 endif
 
+# Hub NCP ABI (docs/HUB_NCP_ABI.md): passthrough, strict APS send, network
+# state, table pages, install-code keys and the EXPERIMENTAL, unqualified
+# restore. A separate image for a host that owns ZCL and the device database
+# (zigbee-rs-hub); off by default so the stock-compatible image is unchanged.
+HUB_NCP                ?= 0
+
+ifeq ($(HUB_NCP),1)
+ifneq ($(OCB_KEY_EXPORT_RESTORE_EXPERIMENTAL),1)
+$(error HUB_NCP requires OCB_KEY_EXPORT_RESTORE_EXPERIMENTAL=1)
+endif
+CFLAGS += -DHUB_NCP
+endif
+
 ###############################################################################
 
 CFLAGS  += -DUART_BAUD_RATE=$(BAUD)
@@ -266,6 +279,9 @@ APPSRC += zps_key_index_guard.c
 ifeq ($(OCB_KEY_EXPORT_RESTORE_EXPERIMENTAL),1)
 APPSRC += ocb_experimental.c
 endif
+ifeq ($(HUB_NCP),1)
+APPSRC += hub_ncp.c
+endif
 ifeq ($(JENNIC_CHIP_FAMILY),JN517x)
 APPSRC += AHI_ModuleConfiguration.c
 endif
@@ -382,6 +398,7 @@ DIAG_STRICT_OBJS = \
     custom_diag.o \
     zps_key_index_guard.o \
     ocb_experimental.o \
+    hub_ncp.o \
     app_general_events_handler.o \
     app_zcl_event_handler.o \
     app_Znc_cmds.o \

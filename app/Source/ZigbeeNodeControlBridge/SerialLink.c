@@ -165,7 +165,15 @@ PUBLIC bool bSL_ReadMessage(uint16 *pu16Type, uint16 *pu16Length, uint16 u16MaxL
             // End message
             DBG_vPrintf(DEBUG_SL, "\nGot END");
             eRxState = E_STATE_RX_WAIT_START;
+#ifdef HUB_NCP
+            /* Strict length: a frame whose data bytes do not match its
+             * length field is dropped even if the XOR checksum happens to
+             * match (stale bytes of an earlier frame would otherwise fill a
+             * short frame). */
+            if((*pu16Length < u16MaxLength) && (u16Bytes == *pu16Length))
+#else
             if(*pu16Length < u16MaxLength)
+#endif
             {
                 if(u8CRC == u8SL_CalculateCRC(*pu16Type, *pu16Length, pu8Message))
                 {
@@ -234,6 +242,13 @@ PUBLIC bool bSL_ReadMessage(uint16 *pu16Type, uint16 *pu16Length, uint16 u16MaxL
                     DBG_vPrintf(DEBUG_SL, "%02x ", u8Data);
                     pu8Message[u16Bytes++] = u8Data;
                 }
+#ifdef HUB_NCP
+                else
+                {
+                    /* Too many data bytes: poison the count so END drops it. */
+                    u16Bytes = 0xFFFFU;
+                }
+#endif
                 break;
             }
             break;

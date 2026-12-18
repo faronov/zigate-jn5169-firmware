@@ -242,6 +242,10 @@
 #define DIAG_CAP_BIT_OCB_BACKUP_QUALIFIED (((uint64)1U) << 17)
 #define DIAG_CAP_BIT_RESET_DIAGNOSTICS  (((uint64)1U) << 18)
 #define DIAG_CAP_BIT_RESET_CONTEXT      (((uint64)1U) << 19)
+/* Hub NCP ABI 1.0 (0x0D30..0x0D39, 0x8D35, 0x8D3F; docs/HUB_NCP_ABI.md).
+ * Only HUB_NCP=1 builds, which are also experimental key-export builds. It
+ * does not imply BackupCapable: bit 17 stays clear until HIL qualification. */
+#define DIAG_CAP_BIT_HUB_NCP            (((uint64)1U) << 20)
 
 /* Green Power proxy commissioning (0x0D17/0x8D17) is built only when the GP
  * cluster itself is compiled in. DIAG_HAVE_GP_COMMISSIONING is the single
@@ -272,6 +276,12 @@
 #define DIAG_CAP_OCB_EXPERIMENTAL_BITMAP (((uint64)0U))
 #endif
 
+#ifdef HUB_NCP
+#define DIAG_CAP_HUB_BITMAP             DIAG_CAP_BIT_HUB_NCP
+#else
+#define DIAG_CAP_HUB_BITMAP             (((uint64)0U))
+#endif
+
 #define DIAG_CAP_BITMAP                 ( DIAG_CAP_BIT_GROUPS       \
                                         | DIAG_CAP_BIT_NEIGHBOURS   \
                                         | DIAG_CAP_BIT_ROUTES       \
@@ -281,6 +291,7 @@
                                         | DIAG_CAP_BIT_DIAGNOSTICS  \
                                         | DIAG_CAP_OCB_BITMAP       \
                                         | DIAG_CAP_OCB_EXPERIMENTAL_BITMAP \
+                                        | DIAG_CAP_HUB_BITMAP       \
                                         | DIAG_CAP_BIT_RESET_DIAGNOSTICS \
                                         | DIAG_CAP_BIT_RESET_CONTEXT )
 
@@ -394,6 +405,7 @@
 #define DIAG_RESET_REASON_ERASE_PDM     (0x11U)
 #define DIAG_RESET_REASON_FACTORY_RESET (0x12U)
 #define DIAG_RESET_REASON_RAW_PDM_RESET (0x13U)
+#define DIAG_RESET_REASON_HUB_RESTORE   (0x14U)
 #define DIAG_RESET_CONTEXT_RSP_LEN      (22U)
 #define DIAG_RESET_CONTEXT_UNAVAILABLE  (0xFFFFFFFFUL)
 
@@ -622,6 +634,13 @@ PUBLIC void CUSTOMDIAG_vHandleOcbExportCore(uint16 u16Len, const uint8 *pu8Rx);
 PUBLIC void CUSTOMDIAG_vHandleOcbExportLinkKey(uint16 u16Len, const uint8 *pu8Rx);
 PUBLIC void CUSTOMDIAG_vHandleOcbExportEnd(uint16 u16Len, const uint8 *pu8Rx);
 PUBLIC void CUSTOMDIAG_vHandleOcbStatus(uint16 u16Len, const uint8 *pu8Rx);
+#endif
+
+#ifdef HUB_NCP
+/* The hub NCP layer (hub_ncp.c) writes its responses into the diagnostic TX
+ * buffer instead of allocating its own RAM, and reports the boot reason. */
+PUBLIC uint8 *CUSTOMDIAG_pu8SharedTxBuffer(void);
+PUBLIC uint8 CUSTOMDIAG_u8BootResetReason(void);
 #endif
 
 #endif /* CUSTOM_DIAG_H_ */

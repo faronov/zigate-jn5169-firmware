@@ -772,4 +772,58 @@ if grep -Eq '^[[:space:]]*APP_MigratePDM[[:space:]]*\(' "$START"; then
     exit 1
 fi
 
+# Hub NCP ABI (docs/HUB_NCP_ABI.md). A separate HUB_NCP=1 image: default-off,
+# only on top of the experimental trusted-serial key export, never claiming
+# BackupCapable, leaving Green Power with the firmware, freeing refused APDUs,
+# and never restoring over an existing network or without the unlock.
+HUB_C=app/Source/ZigbeeNodeControlBridge/hub_ncp.c
+HUB_H=app/Source/ZigbeeNodeControlBridge/hub_ncp.h
+HUB_DOC=docs/HUB_NCP_ABI.md
+grep -Eq '^HUB_NCP[[:space:]]+\?= 0$' "$MAKEFILE"
+grep -q 'HUB_NCP requires OCB_KEY_EXPORT_RESTORE_EXPERIMENTAL=1' "$MAKEFILE"
+grep -q 'APPSRC += hub_ncp.c' "$MAKEFILE"
+if make -s -C app/Build/ZigbeeNodeControlBridge HUB_NCP=1 \
+        OCB_KEY_EXPORT_RESTORE_EXPERIMENTAL=0 -n all >/dev/null 2>&1; then
+    echo "Makefile accepted HUB_NCP without experimental key export" >&2
+    exit 1
+fi
+grep -Eq '#define[[:space:]]+DIAG_CAP_BIT_HUB_NCP[[:space:]]+\(\(\(uint64\)1U\)[[:space:]]*<<[[:space:]]*20\)' "$HEADER"
+grep -A1 -E '^#ifdef[[:space:]]+HUB_NCP$' "$HEADER" \
+    | grep -Eq '^#define[[:space:]]+DIAG_CAP_HUB_BITMAP[[:space:]]+DIAG_CAP_BIT_HUB_NCP$'
+if grep -A12 'define HUBNCP_CAP_BITMAP' "$HUB_H" | grep -q 'HUBNCP_CAP_FRAGMENTATION'; then
+    echo "hub image claims unverified APS fragmentation" >&2
+    exit 1
+fi
+grep -q 'u8LocalEndpoint == GREENPOWER_END_POINT_ID' "$HUB_C"
+grep -q 'OCBEXP_bIsUnlocked' "$HUB_C"
+grep -q 'u8Status = HUBNCP_RESTORE_STATUS_NOT_FACTORY_NEW;' "$HUB_C"
+grep -B3 'u8Status = HUBNCP_STATUS_STACK_REFUSED;' "$HUB_C" \
+    | grep -q 'PDUM_eAPduFreeAPduInstance(hAPdu);'
+grep -q 'vHubWipe(au8Key, sizeof(au8Key));' "$HUB_C"
+grep -q 'vHubWipe(asSecMat, sizeof(asSecMat));' "$HUB_C"
+PASS_LINE=$(grep -n 'HUBNCP_bPassthrough(psBdbEvent' "$ZCL_EVENTS" | cut -d: -f1)
+ROUTE_LINE=$(grep -n 'APP_vHandleStackEvents ( &psBdbEvent' "$ZCL_EVENTS" | cut -d: -f1)
+if [ -z "$PASS_LINE" ] || [ -z "$ROUTE_LINE" ] || [ "$PASS_LINE" -ge "$ROUTE_LINE" ]; then
+    echo "hub passthrough is not ahead of endpoint routing" >&2
+    exit 1
+fi
+for opcode in 30 31 32 33 34 36 37 38 39; do
+    grep -qi "0x0D$opcode.*0x8D$opcode" "$HUB_DOC" || {
+        echo "hub opcode 0x0D$opcode is undocumented" >&2
+        exit 1
+    }
+done
+grep -qi '0x8D35' "$HUB_DOC"
+grep -qi '0x8D3F' "$HUB_DOC"
+grep -q 'not hardware-qualified' "$HUB_DOC"
+
+# Every image must end below the flash TCLK credential area (sector 9 of
+# 32 KiB, app_start.c), which the stack writes at run time.
+BIN=app/Build/ZigbeeNodeControlBridge/ZigbeeNodeControlBridge_JN5169_GP_Proxy_COORDINATOR_115200.bin
+grep -q 'sSet.u8SectorSet   = 9;' "$START"
+if [ -f "$BIN" ] && [ "$(wc -c < "$BIN")" -ge 294912 ]; then
+    echo "firmware image reaches the flash TCLK credential sector" >&2
+    exit 1
+fi
+
 echo "source and ABI checks passed"

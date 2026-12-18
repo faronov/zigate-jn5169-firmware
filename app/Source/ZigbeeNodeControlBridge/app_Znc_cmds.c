@@ -83,6 +83,9 @@
 #ifdef OCB_KEY_EXPORT_RESTORE_EXPERIMENTAL
 #include "ocb_experimental.h"
 #endif
+#ifdef HUB_NCP
+#include "hub_ncp.h"
+#endif
 
 //FRED IASWD
 #include "IASWD.h"
@@ -462,6 +465,14 @@ PUBLIC void APP_vProcessIncomingSerialCommands ( uint8    u8RxByte )
 
         vLog_Printf(TRACE_APP,LOG_DEBUG, "\nPacket Type %x \n",u16PacketType );
 
+#ifdef HUB_NCP
+        /* Hub NCP ABI 0x0D30..0x0D39: handled completely, including the
+         * outer 0x8000 status, so the stock tail below must not run. */
+        if (HUBNCP_bHandleCommand(u16PacketType, u16PacketLength, au8LinkRxBuffer))
+        {
+            return;
+        }
+#endif
 
         switch ( u16PacketType )
         {
