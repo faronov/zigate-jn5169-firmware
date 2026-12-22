@@ -36,6 +36,13 @@
 #include "dbg.h"
 #include "app_ahi_commands.h"
 #include "rf_module.h"
+#ifdef HUB_NCP
+#include "hub_ncp.h"
+/* A record of another size is not read (it would overrun the buffer). */
+#define AHI_PDM_READ HUBNCP_eReadRecordExact
+#else
+#define AHI_PDM_READ PDM_eReadDataFromRecord
+#endif
 
 /****************************************************************************/
 /***        Macro Definitions                                             ***/
@@ -273,7 +280,7 @@ PRIVATE bool_t bAPP_AHILoadStoredTxPower(uint8 *pu8TxPower)
     {
         bAPP_AHIStoredTxPowerLoaded = TRUE;
         bAPP_AHIStoredTxPowerValid =
-            (PDM_eReadDataFromRecord(PDM_ID_APP_TX_POWER,
+            (AHI_PDM_READ(PDM_ID_APP_TX_POWER,
                                      &sRecord,
                                      sizeof(sRecord),
                                      &u16BytesRead) == PDM_E_STATUS_OK &&
@@ -316,7 +323,7 @@ PRIVATE bool_t bAPP_AHISaveTxPower(uint8 u8TxPower)
     if (PDM_eSaveRecordData(PDM_ID_APP_TX_POWER,
                             &sRecord,
                             sizeof(sRecord)) == PDM_E_STATUS_OK &&
-        PDM_eReadDataFromRecord(PDM_ID_APP_TX_POWER,
+        AHI_PDM_READ(PDM_ID_APP_TX_POWER,
                                 &sReadBack,
                                 sizeof(sReadBack),
                                 &u16BytesRead) == PDM_E_STATUS_OK &&

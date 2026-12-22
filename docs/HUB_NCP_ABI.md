@@ -33,9 +33,9 @@ without this source change: its BIN SHA-256 stays
 Two clean pinned-BA2 builds of the hub image produced:
 
 ```
-text=268424 data=2104 bss=30589; linker RAM margin=76 bytes
-BIN size 270536 bytes (ends 24376 bytes below the flash TCLK sector at 0x48000)
-BIN sha256 b58732e6567410cd83406eb9fcc079ffd079b3dcc3aa937d59615882401fb9c2
+text=268564 data=2104 bss=30589; linker RAM margin=76 bytes
+BIN size 270676 bytes (ends 24236 bytes below the flash TCLK sector at 0x48000)
+BIN sha256 66edd25a5524528c7488ccee44b580b30d194c2774df8b4d6fef3d4db2d1f747
 DIAG capability bitmap 0x00000000001DC60F, DIAG_FW_BUILD_ID=0x011CC53E
 hub capability bitmap 0x00000BFF
 ```
@@ -128,8 +128,16 @@ persisted state (PDM record `0x0001`): read status, size, state ranges and
 the coordinator role of a running node. Another firmware's record (a
 router's, Lumi-Router's) or a corrupt one is not used: the node runs
 factory new, reports node state 3 in HUB_NET_STATE and HUB_READY, and
-refuses a restore; the record stays until the host erases the persistent
-data (`0x0012`). A network the host forms clears the state.
+refuses a restore (`HUB_RESTORE_CORE` answers not factory new); the record
+stays until the host erases the persistent data (`0x0012`). A network the
+host forms clears the state. The application's records (this one, the
+endpoint and group tables, the GP tables, the TX power) are read only when
+they hold exactly the expected size: NXP's PDM library copies a record's
+stored length whatever the buffer's, so another firmware's larger record
+would overrun it. A record of another size is not read; for record `0x0001`
+that is a rejection (node state 3). The stack's own records (ZPS) are read
+inside the stack: another firmware's must be erased (`0x0012`, or the
+programmer's EEPROM erase) before this image runs.
 
 ## 0x0D31 / 0x8D31 HUB_SET_MODE
 

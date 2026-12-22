@@ -45,6 +45,14 @@
 #include "PDM_IDs.h"
 #include "app_common.h"
 #include "bdb_api.h"
+#ifdef HUB_NCP
+#include "hub_ncp.h"
+/* Another firmware's larger GP records are not read (they would overrun
+ * the tables): HUBNCP_eReadRecordExact. */
+#define GP_PDM_READ HUBNCP_eReadRecordExact
+#else
+#define GP_PDM_READ PDM_eReadDataFromRecord
+#endif
 /****************************************************************************/
 /***        Macro Definitions                                             ***/
 /****************************************************************************/
@@ -463,13 +471,13 @@ void vAPP_GP_LoadPDMData(void)
 {
     uint8 u8Status;
     uint16 u16ByteRead;
-    u8Status = PDM_eReadDataFromRecord(PDM_ID_APP_CLD_GP_TRANS_TABLE,
+    u8Status = GP_PDM_READ(PDM_ID_APP_CLD_GP_TRANS_TABLE,
                                                &sGP_PDM_Data,
                                                sizeof(sGP_PDM_Data),
                                                &u16ByteRead);
     DBG_vPrintf(TRACE_APP_GP, "\n vAPP_GP_LoadPDMData PDM_ID_APP_CLD_GP_TRANS_TABLE u8Status = %d u16ByteRead = %d  %d\n",u8Status, u16ByteRead,
             sizeof(sGP_PDM_Data));
-    u8Status = PDM_eReadDataFromRecord(PDM_ID_APP_CLD_GP_SINK_PROXY_TABLE,
+    u8Status = GP_PDM_READ(PDM_ID_APP_CLD_GP_SINK_PROXY_TABLE,
                                                   &sGPDeviceInfo.sGreenPowerCustomDataStruct.asZgpsSinkProxyTable,
                                                   sizeof(sGPDeviceInfo.sGreenPowerCustomDataStruct.asZgpsSinkProxyTable),
                                                 &u16ByteRead);

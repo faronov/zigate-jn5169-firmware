@@ -226,6 +226,21 @@ PUBLIC uint32 RND_u32GetRand(uint32 lo, uint32 hi) { (void)lo; (void)hi; return 
 PUBLIC PDM_teStatus PDM_eSaveRecordData(uint16 id, void *p, uint16 n)
 { (void)p; (void)n; if (id == PDM_ID_APP_ZLL_CMSSION) g_pdmSaves++; return PDM_E_STATUS_OK; }
 
+/* One stored record, read as libPDM_EEPROM does: the stored length is
+ * copied whatever the buffer's length (iPDM_ReadDataWithIdFromFileSystem). */
+static uint16 g_pdmRecId = 0xFFFF;
+static uint16 g_pdmRecLen;
+static uint8  g_pdmRec[512];
+PUBLIC bool_t PDM_bDoesDataExist(uint16 id, uint16 *len)
+{ if (id != g_pdmRecId) return FALSE; *len = g_pdmRecLen; return TRUE; }
+PUBLIC PDM_teStatus PDM_eReadDataFromRecord(uint16 id, void *p, uint16 n, uint16 *read)
+{
+    if (id != g_pdmRecId || n == 0) { *read = 0; return PDM_E_STATUS_INVLD_PARAM; }
+    memcpy(p, g_pdmRec, g_pdmRecLen);
+    *read = g_pdmRecLen;
+    return PDM_E_STATUS_OK;
+}
+
 PUBLIC PDUM_thAPduInstance PDUM_hAPduAllocateAPduInstance(PDUM_thAPdu h)
 {
     int i; (void)h;
@@ -668,6 +683,36 @@ static void test_net_state(void)
 /* The persisted application state is checked at boot: another firmware's
  * record (a router's, a wrong size, a corrupt one) is reported as node
  * state 3 and refuses a restore; a network the host forms clears it. */
+/* A record larger than the buffer is not read: the library would copy all
+ * of it over what follows the buffer. */
+static void test_read_record_exact(void)
+{
+    struct { tsZllState st; uint8 canary[32]; } b;
+    uint16 n = 0xBEEF;
+    g_test = "read_record_exact";
+    memset(&b, 0x5A, sizeof b);
+    g_pdmRecId = PDM_ID_APP_ZLL_CMSSION;
+    g_pdmRecLen = (uint16)(sizeof b.st + 16);
+    memset(g_pdmRec, 0xC3, sizeof g_pdmRec);
+    CHECK_EQ(HUBNCP_eReadRecordExact(PDM_ID_APP_ZLL_CMSSION, &b.st, sizeof b.st, &n), PDM_E_STATUS_USER_BUFFER_SIZE);
+    CHECK_EQ(n, sizeof b.st + 16);
+    CHECK_EQ(b.canary[0], 0x5A);
+    CHECK_EQ(b.canary[15], 0x5A);
+    CHECK_EQ(((uint8 *)&b.st)[0], 0x5A);
+    CHECK_EQ(HUBNCP_u8CheckPersistedState(PDM_E_STATUS_USER_BUFFER_SIZE, n, &b.st), HUBNCP_PERSIST_BAD_SIZE);
+    /* The right size is read. */
+    g_pdmRecLen = (uint16)sizeof b.st;
+    CHECK_EQ(HUBNCP_eReadRecordExact(PDM_ID_APP_ZLL_CMSSION, &b.st, sizeof b.st, &n), PDM_E_STATUS_OK);
+    CHECK_EQ(n, sizeof b.st);
+    CHECK_EQ(((uint8 *)&b.st)[0], 0xC3);
+    CHECK_EQ(b.canary[0], 0x5A);
+    /* No record. */
+    CHECK_EQ(HUBNCP_eReadRecordExact(PDM_ID_APP_TX_POWER, &b.st, sizeof b.st, &n), PDM_E_STATUS_INVLD_PARAM);
+    CHECK_EQ(n, 0);
+    g_pdmRecId = 0xFFFF;
+    CHECK_EQ(HUBNCP_u8CheckPersistedState(PDM_E_STATUS_INVLD_PARAM, 0, &b.st), HUBNCP_PERSIST_OK);
+}
+
 static void test_persisted_state(void)
 {
     uint8 r[3] = {1, 0, 9};
@@ -685,7 +730,8 @@ static void test_persisted_state(void)
     CHECK_EQ(HUBNCP_u8CheckPersistedState(PDM_E_STATUS_RECOVERED, sizeof st, &st), HUBNCP_PERSIST_OK);
     /* Rejected. */
     CHECK_EQ(HUBNCP_u8CheckPersistedState(PDM_E_STATUS_OK, sizeof st - 1, &st), HUBNCP_PERSIST_BAD_SIZE);
-    CHECK_EQ(HUBNCP_u8CheckPersistedState(PDM_E_STATUS_USER_BUFFER_SIZE, sizeof st, &st), HUBNCP_PERSIST_READ_FAILED);
+    CHECK_EQ(HUBNCP_u8CheckPersistedState(PDM_E_STATUS_USER_BUFFER_SIZE, sizeof st, &st), HUBNCP_PERSIST_BAD_SIZE);
+    CHECK_EQ(HUBNCP_u8CheckPersistedState(PDM_E_STATUS_PDM_FULL, sizeof st, &st), HUBNCP_PERSIST_READ_FAILED);
     st.u8DeviceType = 1;    /* a router's state */
     CHECK_EQ(HUBNCP_u8CheckPersistedState(PDM_E_STATUS_OK, sizeof st, &st), HUBNCP_PERSIST_NOT_COORDINATOR);
     st.u8DeviceType = ZPS_ZDO_DEVICE_COORD;
@@ -953,6 +999,17 @@ static void test_restore_core(void)
     CHECK_EQ(g_frames[1].data[6], HUBNCP_RESTORE_STATUS_NOT_FACTORY_NEW);
     sBDB.sAttrib.bbdbNodeIsOnANetwork = FALSE;
     CHECK_EQ(g_restoreCalls, 0);
+    /* Nor over another firmware's persisted state (node state 3). */
+    {
+        tsZllState st;
+        memset(&st, 0, sizeof st);
+        st.eState = NOT_FACTORY_NEW; st.eNodeState = E_RUNNING; st.u8DeviceType = 1;
+        CHECK_EQ(HUBNCP_u8CheckPersistedState(PDM_E_STATUS_OK, sizeof st, &st), HUBNCP_PERSIST_NOT_COORDINATOR);
+        cmd(E_SL_MSG_HUB_RESTORE_CORE_REQ, r, 44);
+        CHECK_EQ(g_frames[1].data[6], HUBNCP_RESTORE_STATUS_NOT_FACTORY_NEW);
+        CHECK_EQ(g_restoreCalls, 0);
+        CHECK_EQ(HUBNCP_u8CheckPersistedState(PDM_E_STATUS_INVLD_PARAM, 0, &st), HUBNCP_PERSIST_OK);
+    }
 
     /* Wrong length: outer status only. */
     cmd(E_SL_MSG_HUB_RESTORE_CORE_REQ, r, 43);
@@ -1099,6 +1156,7 @@ int main(void)
     test_set_mode();
     test_aps_send();
     test_net_state();
+    test_read_record_exact();
     test_persisted_state();
     test_table_page();
     test_link_key();

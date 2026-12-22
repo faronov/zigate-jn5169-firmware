@@ -580,12 +580,16 @@ PRIVATE void vInitialiseApp ( void )
     /* Restore any application data previously saved to flash */
 #ifdef HUB_NCP
     u16DataBytesRead = 0;
-    eZllStatus =
-#endif
+    eZllStatus = HUBNCP_eReadRecordExact ( PDM_ID_APP_ZLL_CMSSION,
+                                           &sZllState,
+                                           sizeof ( tsZllState ),
+                                           &u16DataBytesRead );
+#else
     PDM_eReadDataFromRecord ( PDM_ID_APP_ZLL_CMSSION,
                               &sZllState,
                               sizeof ( tsZllState ),
                               &u16DataBytesRead );
+#endif
 #ifdef HUB_NCP
     if (HUBNCP_u8CheckPersistedState(eZllStatus, u16DataBytesRead, &sZllState) !=
             HUBNCP_PERSIST_OK)
@@ -598,6 +602,16 @@ PRIVATE void vInitialiseApp ( void )
     }
 #endif
 #ifdef FULL_FUNC_DEVICE
+#ifdef HUB_NCP
+    HUBNCP_eReadRecordExact ( PDM_ID_APP_END_P_TABLE,
+                              &sEndpointTable,
+                              sizeof ( tsZllEndpointInfoTable ),
+                              &u16DataBytesRead );
+    HUBNCP_eReadRecordExact ( PDM_ID_APP_GROUP_TABLE,
+                              &sGroupTable,
+                              sizeof ( tsZllGroupInfoTable ),
+                              &u16DataBytesRead );
+#else
     PDM_eReadDataFromRecord ( PDM_ID_APP_END_P_TABLE,
                               &sEndpointTable,
                               sizeof ( tsZllEndpointInfoTable ),
@@ -606,6 +620,7 @@ PRIVATE void vInitialiseApp ( void )
                               &sGroupTable,
                               sizeof ( tsZllGroupInfoTable ),
                               &u16DataBytesRead );
+#endif
 #endif
   //  ZPS_u32MacSetTxBuffers  ( 5 );
 

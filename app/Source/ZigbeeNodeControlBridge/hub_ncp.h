@@ -188,6 +188,18 @@
 #define HUBNCP_CHIP_JN5169                (0x5169U)
 #define HUBNCP_SDK_BUILD                  (2395U)
 
+/* Reads PDM record u16Id into pvBuffer only when it holds exactly u16Size
+ * bytes. PDM_eReadDataFromRecord copies the record's stored length whatever
+ * the buffer's (libPDM_EEPROM iPDM_ReadDataWithIdFromFileSystem loops over
+ * the record's segments and checks the buffer length only for zero), so
+ * another firmware's larger record would overrun the buffer. *pu16Stored is
+ * the stored length (0: no record). PDM_E_STATUS_USER_BUFFER_SIZE: a record
+ * of another size, nothing read. */
+PUBLIC PDM_teStatus HUBNCP_eReadRecordExact(uint16 u16Id,
+                                           void *pvBuffer,
+                                           uint16 u16Size,
+                                           uint16 *pu16Stored);
+
 /* Boot, before the stack: checks the application's persisted state just
  * read (status, bytes read, the record); HUBNCP_PERSIST_OK or why not. A
  * rejected state is reported as node state 3 until a network starts. */

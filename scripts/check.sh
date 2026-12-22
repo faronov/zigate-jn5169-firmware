@@ -113,7 +113,9 @@ awk '
 
 # One cached restore load prevents recurring NWK_STARTED events from rereading
 # flash. The second read site immediately verifies a successful SET-side save.
-if [ "$(grep -c 'PDM_eReadDataFromRecord(PDM_ID_APP_TX_POWER' "$AHI")" -ne 2 ]; then
+# (AHI_PDM_READ: PDM_eReadDataFromRecord, or in the hub image the exact-size
+# read HUBNCP_eReadRecordExact.)
+if [ "$(grep -c 'AHI_PDM_READ(PDM_ID_APP_TX_POWER' "$AHI")" -ne 2 ]; then
     echo "TX-power PDM must have one cached load and one save-verification read" >&2
     exit 1
 fi
@@ -121,7 +123,7 @@ grep -A4 'bAPP_AHILoadStoredTxPower(&u8StoredTxPower)' "$AHI" \
     | grep -q 'u8StoredTxPower == u8TxPower'
 grep -A6 'u8StoredTxPower == u8TxPower' "$AHI" | grep -q 'return TRUE'
 grep -A9 'PDM_eSaveRecordData(PDM_ID_APP_TX_POWER' "$AHI" \
-    | grep -q 'PDM_eReadDataFromRecord(PDM_ID_APP_TX_POWER'
+    | grep -q 'AHI_PDM_READ(PDM_ID_APP_TX_POWER'
 
 # SET must read the old PIB before the short-circuited SET expression so every
 # post-mutation failure has a rollback value.

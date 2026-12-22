@@ -198,13 +198,38 @@ PRIVATE uint8 u8HubRestoreRspPrefix(uint8 *pu8Tx, uint32 u32Transaction,
 /***        Boot and stack observation                                    ***/
 /****************************************************************************/
 
+PUBLIC PDM_teStatus HUBNCP_eReadRecordExact(uint16 u16Id,
+                                           void *pvBuffer,
+                                           uint16 u16Size,
+                                           uint16 *pu16Stored)
+{
+    uint16 u16Length = 0U;
+
+    *pu16Stored = 0U;
+    if (!PDM_bDoesDataExist(u16Id, &u16Length))
+    {
+        return PDM_E_STATUS_INVLD_PARAM;
+    }
+    *pu16Stored = u16Length;
+    if (u16Length != u16Size)
+    {
+        return PDM_E_STATUS_USER_BUFFER_SIZE;
+    }
+    return PDM_eReadDataFromRecord(u16Id, pvBuffer, u16Size, pu16Stored);
+}
+
 PUBLIC uint8 HUBNCP_u8CheckPersistedState(PDM_teStatus eStatus,
                                           uint16 u16BytesRead,
                                           const tsZllState *psState)
 {
     uint8 u8Reason = HUBNCP_PERSIST_OK;
 
-    if (eStatus != PDM_E_STATUS_OK && eStatus != PDM_E_STATUS_RECOVERED)
+    if (eStatus == PDM_E_STATUS_USER_BUFFER_SIZE)
+    {
+        /* A record of another size, not read (HUBNCP_eReadRecordExact). */
+        u8Reason = HUBNCP_PERSIST_BAD_SIZE;
+    }
+    else if (eStatus != PDM_E_STATUS_OK && eStatus != PDM_E_STATUS_RECOVERED)
     {
         /* No record (a factory-new node) reads nothing; anything else is a
          * record that could not be read. */
@@ -954,9 +979,11 @@ PRIVATE void vHubHandleRestoreCore(uint16 u16Len, const uint8 *pu8Rx)
     psAib = ZPS_psAplAibGetAib();
 
     if (u8Status == OCBEXP_STATUS_OK &&
-        (sZllState.eNodeState == E_RUNNING || sBDB.sAttrib.bbdbNodeIsOnANetwork))
+        (sZllState.eNodeState == E_RUNNING || sBDB.sAttrib.bbdbNodeIsOnANetwork ||
+         s_u8PersistReject != HUBNCP_PERSIST_OK))
     {
-        /* Restore never overwrites a network: erase (0x0012) first. */
+        /* Restore never overwrites a network, nor goes over another
+         * firmware's persisted state (node state 3): erase (0x0012) first. */
         u8Status = HUBNCP_RESTORE_STATUS_NOT_FACTORY_NEW;
     }
     if (u8Status == OCBEXP_STATUS_OK &&
