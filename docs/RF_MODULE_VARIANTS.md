@@ -115,9 +115,18 @@ build is byte-identical to the stock image.
 ```sh
 RF_MODULE=JN5169_M06_FCC sh scripts/build.sh all
 HUB_NCP=1 RF_MODULE=ZHWG11LM_SKY66112 sh scripts/build.sh all
+HUB_NCP=1 RF_MODULE=JN5169_M00_ETSI sh scripts/build.sh all
 ```
 
-The Makefile refuses unknown values and non-JN5169 chips.
+The Makefile refuses unknown values and non-JN5169 chips. CI builds every
+variant and uploads the hub images of `ZHWG11LM_SKY66112` and
+`JN5169_M00_ETSI` (artifact `zigate-jn5169-gp-proxy-hub-ncp-<variant>-<sha>`).
+`JN5169_M00_ETSI` fits a JN5169 module without PA/LNA in the EU, such as
+the module of a Xiaomi plug: +8 dBm, CCA threshold 48, FEM off. A clean
+pinned-BA2 build of it (hub image, on the hardware-run fixes):
+BIN 271228 B, sha256
+`94c6707e51a2ab9a5607dac683afbde9f79685d6d3cdf5108bb066987997504a`, linker
+RAM margin 76 B.
 
 ## Regulatory notes
 
