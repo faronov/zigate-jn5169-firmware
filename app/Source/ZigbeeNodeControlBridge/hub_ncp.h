@@ -213,6 +213,10 @@ PUBLIC void HUBNCP_vBoot(void);
 /* Observes stack events routed through APP_vBdbCallback (network up/down). */
 PUBLIC void HUBNCP_vObserveStackEvent(const ZPS_tsAfEvent *psStackEvent);
 
+/* BDB_EVENT_INIT_SUCCESS: a coordinator on a network resumed it from the PDM
+ * (BDB started the stack; ZPS raises no ZPS_EVENT_NWK_STARTED for that). */
+PUBLIC void HUBNCP_vObserveBdbInit(void);
+
 /* Passthrough: TRUE when the indication was sent to the host and its APDU
  * freed; the caller must then not route the event any further. */
 PUBLIC bool_t HUBNCP_bPassthrough(uint8 u8LocalEndpoint,

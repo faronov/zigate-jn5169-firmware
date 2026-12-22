@@ -1877,6 +1877,9 @@ PUBLIC void APP_vBdbCallback(BDB_tsBdbEvent *psBdbEvent)
             break;
 
         case BDB_EVENT_INIT_SUCCESS:
+#ifdef HUB_NCP
+            HUBNCP_vObserveBdbInit();
+#endif
             break;
 
 #ifdef FULL_FUNC_DEVICE

@@ -184,8 +184,10 @@ Every exact-length request first receives outer `0x8000 SUCCESS`, followed by
 the typed response. A wrong-length request receives only outer `0x8000
 INCORRECT_PARAMETERS`. CHALLENGE binds the nonce to its transaction ID;
 UNLOCK and all operations requiring unlock must use that same transaction ID.
-A new CHALLENGE or failed UNLOCK clears prior unlock state. The 30-second timer
-is checked against the JN5169 tick timer.
+A new CHALLENGE or failed UNLOCK clears prior unlock state. The 30-second
+window is counted in the application's 100 ms ZCL tick (300 ticks). The JN5169
+tick timer cannot measure it: ZTIMER runs it in restart mode with a 1 ms
+period.
 
 | Request / response | Exact payload |
 |---|---|

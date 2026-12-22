@@ -104,6 +104,9 @@
 #ifdef HUB_NCP
 #include "hub_ncp.h"
 #endif
+#ifdef OCB_KEY_EXPORT_RESTORE_EXPERIMENTAL
+#include "ocb_experimental.h"
+#endif
 
 /****************************************************************************/
 /***        Macro Definitions                                             ***/
@@ -1194,6 +1197,9 @@ PRIVATE void APP_cbTimerZclTick (void*    pvParam)
 
     /* Provide 100ms tick to cluster */
     eZCL_Update100mS();
+#ifdef OCB_KEY_EXPORT_RESTORE_EXPERIMENTAL
+    OCBEXP_vTick100ms();
+#endif
 
     /* Provide 1sec tick to cluster - Wrap 1 second  */
     u8Tick100Ms++;

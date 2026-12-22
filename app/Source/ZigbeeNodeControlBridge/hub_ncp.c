@@ -21,6 +21,7 @@
 #include "app_common.h"
 #include "AppApi.h"
 #include "AppHardwareApi.h"
+#include "AHI_AES.h"
 #include "PDM.h"
 #include "PDM_IDs.h"
 #include "pdum_apl.h"
@@ -67,6 +68,14 @@ HUBNCP_STATIC_ASSERT(HUBNCP_RESTORE_DEVICE_RSP_LEN <= DIAG_TX_BUFFER_SIZE, dev_f
 HUBNCP_STATIC_ASSERT(HUBNCP_APS_SEND_HDR_LEN + HUBNCP_IND_PAYLOAD_MAX < MAX_PACKET_SIZE,
                      send_fits);
 HUBNCP_STATIC_ASSERT(sizeof(((ZPS_tsNwkSecMaterialSet *)0)->au8Key) == 16U, nwk_key);
+
+/* Exported by v2395 libZPSAPL_LEGACY_JN516x.a, omitted from the public
+ * header; the same declaration as app_Znc_cmds.c and ocb_experimental.c. */
+extern PUBLIC bool_t zps_bGetFlashCredential(uint64 u64IeeeAddr,
+                                              AESSW_Block_u *puKey,
+                                              uint16 *pu16Index,
+                                              bool_t bTcCred,
+                                              bool_t bUpdate);
 
 /* Application state owned elsewhere. */
 extern bool_t bResetIssued;
@@ -139,13 +148,34 @@ PRIVATE uint8 u8HubNodeState(void)
     return s_bNwkUp ? HUBNCP_NODE_NETWORK_UP : HUBNCP_NODE_NETWORK_DOWN;
 }
 
+/* The IEEE of flash TCLK slot i when the slot holds a link key, else
+ * HUBNCP_IEEE_NA. The slot's IEEE mapping alone is not enough: after a
+ * whole-flash erase (the credential sector at 0x48000 erased, the PDM in
+ * EEPROM kept) ZPS_u64GetFlashMappedIeeeAddress() still returned a stale
+ * IEEE for five slots on a JN5169 without any credential behind them. */
+PRIVATE uint64 u64HubFlashTclkIeee(uint16 i)
+{
+    AESSW_Block_u uKey;
+    uint16 u16Index = 0U;
+    bool_t bKey;
+    uint64 u64Ieee = ZPS_u64GetFlashMappedIeeeAddress(i);
+
+    if (!bHubIeeeValid(u64Ieee))
+    {
+        return HUBNCP_IEEE_NA;
+    }
+    bKey = zps_bGetFlashCredential(u64Ieee, &uKey, &u16Index, FALSE, FALSE);
+    vHubWipe(&uKey, sizeof(uKey));
+    return bKey ? u64Ieee : HUBNCP_IEEE_NA;
+}
+
 PRIVATE uint8 u8HubFlashTclkUsed(void)
 {
     uint8 u8Used = 0U;
     uint16 i;
     for (i = 0; i < ZNC_MAX_TCLK_DEVICES; i++)
     {
-        if (bHubIeeeValid(ZPS_u64GetFlashMappedIeeeAddress(i)))
+        if (bHubIeeeValid(u64HubFlashTclkIeee(i)))
         {
             u8Used++;
         }
@@ -277,6 +307,21 @@ PUBLIC void HUBNCP_vBoot(void)
     ZNC_BUF_U8_UPD  (&au8Tx[u8Length], CUSTOMDIAG_u8BootResetReason(),   u8Length);
     ZNC_BUF_U8_UPD  (&au8Tx[u8Length], u8HubNodeState(),                 u8Length);
     vSL_WriteMessage(E_SL_MSG_HUB_READY, u8Length, au8Tx, 0);
+}
+
+PUBLIC void HUBNCP_vObserveBdbInit(void)
+{
+    /* BDB_vStart() of a node on a network: the coordinator's stored network
+     * was resumed with ZPS_eAplZdoStartStack() and BDB reports
+     * BDB_EVENT_INIT_SUCCESS at once. Only a formation raises
+     * ZPS_EVENT_NWK_STARTED, so without this a resumed network stayed
+     * "stored, not up" for the whole boot (seen on a JN5169: the NWK frame
+     * counter kept rising). A later ZPS_EVENT_NWK_FAILED_TO_START still
+     * clears it. */
+    if (sZllState.eNodeState == E_RUNNING && sBDB.sAttrib.bbdbNodeIsOnANetwork)
+    {
+        s_bNwkUp = TRUE;
+    }
 }
 
 PUBLIC void HUBNCP_vObserveStackEvent(const ZPS_tsAfEvent *psStackEvent)
@@ -841,7 +886,7 @@ PRIVATE void vHubHandleTablePage(uint16 u16Len, const uint8 *pu8Rx)
         }
         else
         {
-            u64Ieee = ZPS_u64GetFlashMappedIeeeAddress(i);
+            u64Ieee = u64HubFlashTclkIeee(i);
             if (!bHubIeeeValid(u64Ieee))
             {
                 continue;

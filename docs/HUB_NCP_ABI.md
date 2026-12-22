@@ -240,7 +240,7 @@ Request: `version, token:u16`. Response:
 | Offset | Field |
 |---|---|
 | 0 | version, 1 token:u16, 3 status |
-| 4 | node state: 0 no network, 1 stored network not reported up, 2 up (`ZPS_EVENT_NWK_STARTED` seen), 3 persisted state rejected (another firmware's or corrupt; erase first) |
+| 4 | node state: 0 no network, 1 stored network not reported up, 2 up (`ZPS_EVENT_NWK_STARTED` seen, or BDB init resumed the stored network at boot), 3 persisted state rejected (another firmware's or corrupt; erase first) |
 | 5 | device type (0 coordinator) |
 | 6 | IEEE:u64 |
 | 14 | NWK address:u16 |
@@ -258,6 +258,8 @@ Request: `version, token:u16`. Response:
 Request: `version, token:u16, table, start`. Tables: 0 address map
 (NWK ↔ IEEE, 10 entries), 1 MAC table (IEEE of every known device, 36),
 2 flash TCLK IEEEs (devices holding a unique TC link key, 70; no keys).
+A slot is listed and counted only while its key is readable: after a flash
+erase the stack can keep mapping slots to an IEEE whose key is gone.
 Response header: `version, token:u16, status, table, total, start, next,
 count`, then `count` rows of `index:u8, nwk:u16 (0xFFFF n/a), ieee:u64
 (all-FF n/a)`, at most 12 per page. Unused entries are skipped. `next` is
