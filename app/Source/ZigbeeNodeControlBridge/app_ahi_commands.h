@@ -60,6 +60,8 @@ PUBLIC uint32 APP_vCMDHandleAHICommand(uint16 u16PacketType,
                                        uint8 *pu8Status);
 PUBLIC void APP_vAHINotifyNetworkStarted(void);
 PUBLIC void APP_vAHIServicePersistedTxPower(void);
+/* RF module variants only (defined with RF_MODULE_ID). */
+PUBLIC bool_t APP_bAHITxPowerServiceDue(void);
 PUBLIC void vAPP_IpnStatsOutput(void);
 PUBLIC void vAPP_IpnStatsReset(void);
 

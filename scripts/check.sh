@@ -79,7 +79,8 @@ if [ -z "$BDB_START" ] || [ -z "$BOOT_TX_NOTIFY" ] || [ -z "$MAIN_LOOP" ] ||
     exit 1
 fi
 BDB_TASK=$(grep -n 'bdb_taskBDB ( );' "$START" | cut -d: -f1)
-TX_SERVICE=$(grep -n 'APP_vAHIServicePersistedTxPower();' "$START" | cut -d: -f1)
+# The last call (an RF module variant build has one per #if branch).
+TX_SERVICE=$(grep -n 'APP_vAHIServicePersistedTxPower();' "$START" | tail -n1 | cut -d: -f1)
 APP_EVENTS=$(grep -n 'APP_vHandleAppEvents ( );' "$START" | cut -d: -f1)
 if [ -z "$BDB_TASK" ] || [ -z "$TX_SERVICE" ] || [ -z "$APP_EVENTS" ] ||
         [ "$TX_SERVICE" -le "$BDB_TASK" ] || [ "$TX_SERVICE" -ge "$APP_EVENTS" ]; then

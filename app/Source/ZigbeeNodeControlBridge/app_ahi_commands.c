@@ -182,6 +182,15 @@ PUBLIC void APP_vAHINotifyNetworkStarted(void)
  * never writes PDM.
  *
  ****************************************************************************/
+#ifdef RF_MODULE_ID
+/* A network start's TX-power service is due (RF module variants check the
+ * module's limit after it). */
+PUBLIC bool_t APP_bAHITxPowerServiceDue(void)
+{
+    return bAPP_AHITxPowerApplyPending;
+}
+#endif
+
 PUBLIC void APP_vAHIServicePersistedTxPower(void)
 {
     uint8 u8TxPower;

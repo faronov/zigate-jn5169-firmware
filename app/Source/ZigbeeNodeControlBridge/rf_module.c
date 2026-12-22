@@ -16,6 +16,7 @@
 #include "pdum_apl.h"
 #include "pdum_nwk.h"
 #include "zigate_apdu_diag.h"
+#include "zps_apl_zdo.h"
 #include "rf_module.h"
 
 #ifndef RF_MODULE_ID
@@ -66,6 +67,27 @@ PUBLIC bool_t RFMODULE_bTxPowerAllowed(uint8 u8SixBitCode)
         return FALSE;
     }
     return i16Dbm <= RFMODULE_TX_MAX;
+}
+
+PUBLIC void RFMODULE_vEnforceTxLimit(void)
+{
+    uint32 u32Pib;
+    uint8 u8Code;
+    int16 i16Dbm;
+    int16 i16Max = (ZPS_u8AplZdoGetRadioChannel() == 26U) ?
+                   (int16)RFMODULE_TX_MAX_CH26 : (int16)RFMODULE_TX_MAX;
+
+    if (eAppApiPlmeGet(PHY_PIB_ATTR_TX_POWER, &u32Pib) != PHY_ENUM_SUCCESS)
+    {
+        return;
+    }
+    u8Code = (uint8)(u32Pib & PHY_PIB_TX_POWER_MASK);
+    i16Dbm = (u8Code >= 0x20U) ? ((int16)u8Code - 64) : (int16)u8Code;
+    if (i16Dbm > i16Max)
+    {
+        (void)eAppApiPlmeSet(PHY_PIB_ATTR_TX_POWER,
+                             (uint32)((i16Max < 0) ? (i16Max + 64) : i16Max));
+    }
 }
 
 PUBLIC void RFMODULE_vHandleInfo(uint16 u16Len)

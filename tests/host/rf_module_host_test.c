@@ -47,6 +47,16 @@ PUBLIC void vSL_WriteMessage(uint16 t, uint16 n, const uint8 *p, uint8 lqi)
 
 static uint8 code_of(int dbm) { return (uint8)(dbm >= 0 ? dbm : dbm + 64); }
 
+/* The PHY's TX power PIB and the operating channel. */
+static uint32 g_pib; static uint8 g_channel = 11; static int g_pibSets;
+PUBLIC PHY_Enum_e eAppApiPlmeGet(PHY_PibAttr_e a, uint32 *v)
+{ if (a != PHY_PIB_ATTR_TX_POWER) return PHY_ENUM_INVALID_PARAMETER; *v = g_pib; return PHY_ENUM_SUCCESS; }
+PUBLIC PHY_Enum_e eAppApiPlmeSet(PHY_PibAttr_e a, uint32 v)
+{ if (a != PHY_PIB_ATTR_TX_POWER) return PHY_ENUM_INVALID_PARAMETER; g_pib = v; g_pibSets++; return PHY_ENUM_SUCCESS; }
+static int g_aplHandle;
+PUBLIC void *ZPS_pvAplZdoGetAplHandle(void) { return &g_aplHandle; }
+PUBLIC uint8 zps_u8AplZdoGetRadioChannel(void *a) { (void)a; return g_channel; }
+
 int main(void)
 {
     int dbm;
@@ -68,6 +78,25 @@ int main(void)
     CHECK_EQ(RFMODULE_bTxPowerAllowed(0x40), 0);
 
     CHECK((DIAG_CAP_BITMAP & DIAG_CAP_BIT_RF_MODULE) != 0);
+
+    /* After a network start: whatever the PHY runs with is brought down to
+     * the limit of the operating channel; lower values stay. */
+    for (dbm = -32; dbm <= 10; dbm++) {
+        int ch;
+        for (ch = 25; ch <= 26; ch++) {
+            int max = (ch == 26) ? RFMODULE_TX_MAX_CH26 : RFMODULE_TX_MAX;
+            g_channel = (uint8)ch;
+            g_pib = 0xC0U | code_of(dbm);    /* bits above the code ignored */
+            g_pibSets = 0;
+            RFMODULE_vEnforceTxLimit();
+            if (dbm > max) {
+                CHECK_EQ(g_pibSets, 1);
+                CHECK_EQ(g_pib, code_of(max));
+            } else {
+                CHECK_EQ(g_pibSets, 0);
+            }
+        }
+    }
 
     g_n = 0;
     RFMODULE_vHandleInfo(1);
