@@ -33,9 +33,9 @@ without this source change: its BIN SHA-256 stays
 Two clean pinned-BA2 builds of the hub image produced:
 
 ```
-text=268564 data=2104 bss=30589; linker RAM margin=76 bytes
-BIN size 270676 bytes (ends 24236 bytes below the flash TCLK sector at 0x48000)
-BIN sha256 66edd25a5524528c7488ccee44b580b30d194c2774df8b4d6fef3d4db2d1f747
+text=268712 data=2104 bss=30589; linker RAM margin=76 bytes
+BIN size 270824 bytes (ends 24088 bytes below the flash TCLK sector at 0x48000)
+BIN sha256 6f18755f6d27d1ece5ed1f0eef9d8bf4a26da167f32e3fd775902c3bc70e47eb
 DIAG capability bitmap 0x00000000001DC60F, DIAG_FW_BUILD_ID=0x011CC53E
 hub capability bitmap 0x00001BFF
 ```
@@ -121,7 +121,10 @@ devices, 8 strict serial length, 9 ready event, 11 persisted-state check
 (node state 3, below; and END completes a serial frame only while one is
 being received: a stray END never runs the previous command again), 12 a
 network resumed at boot is reported up (node state 2) without a host's
-`0x0024`. Bit 10
+`0x0024`, once the stack accepted its start (BDB reports
+`BDB_EVENT_INIT_SUCCESS` whatever `ZPS_eAplZdoStartStack()` returned; a
+refused start leaves it at 1, and a later refused start brings it back to
+1). Bit 10
 is reserved for APS fragmentation, which this image does **not** claim.
 Diagnostic bit 17 (BackupCapable) stays clear.
 
@@ -242,7 +245,7 @@ Request: `version, token:u16`. Response:
 | Offset | Field |
 |---|---|
 | 0 | version, 1 token:u16, 3 status |
-| 4 | node state: 0 no network, 1 stored network not reported up, 2 up (`ZPS_EVENT_NWK_STARTED` seen, or BDB init resumed the stored network at boot), 3 persisted state rejected (another firmware's or corrupt; erase first) |
+| 4 | node state: 0 no network, 1 stored network not reported up, 2 up (`ZPS_EVENT_NWK_STARTED` seen, or BDB init resumed the stored network at boot and the stack accepted the start), 3 persisted state rejected (another firmware's or corrupt; erase first) |
 | 5 | device type (0 coordinator) |
 | 6 | IEEE:u64 |
 | 14 | NWK address:u16 |

@@ -795,12 +795,22 @@ static void test_resumed_network(void)
     sBDB.sAttrib.bbdbNodeIsOnANetwork = TRUE;
     cmd(E_SL_MSG_HUB_NET_STATE_REQ, r, 3);
     CHECK_EQ(g_frames[1].data[4], HUBNCP_NODE_NETWORK_DOWN);
+    /* BDB reports INIT_SUCCESS even when the stack refused to start. */
+    HUBNCP_vObserveStackStart((uint8)ZPS_APL_APS_E_ILLEGAL_REQUEST);
+    HUBNCP_vObserveBdbInit();
+    cmd(E_SL_MSG_HUB_NET_STATE_REQ, r, 3);
+    CHECK_EQ(g_frames[1].data[4], HUBNCP_NODE_NETWORK_DOWN);
+    HUBNCP_vObserveStackStart((uint8)ZPS_E_SUCCESS);
     HUBNCP_vObserveBdbInit();
     HUBNCP_vBoot();
     CHECK_EQ(g_frames[g_nframes - 1].type, E_SL_MSG_HUB_READY);
     CHECK_EQ(g_frames[g_nframes - 1].data[8], HUBNCP_NODE_NETWORK_UP);
     cmd(E_SL_MSG_HUB_NET_STATE_REQ, r, 3);
     CHECK_EQ(g_frames[1].data[4], HUBNCP_NODE_NETWORK_UP);
+    /* A later failed start takes it down. */
+    HUBNCP_vObserveStackStart((uint8)ZPS_APL_APS_E_ILLEGAL_REQUEST);
+    cmd(E_SL_MSG_HUB_NET_STATE_REQ, r, 3);
+    CHECK_EQ(g_frames[1].data[4], HUBNCP_NODE_NETWORK_DOWN);
 
     /* A factory-new coordinator's INIT_SUCCESS changes nothing. */
     reset_fakes();

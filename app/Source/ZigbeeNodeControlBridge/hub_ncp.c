@@ -86,6 +86,9 @@ extern bool_t bCtrlFlow;
 /* Six bytes of new RAM in total: the image has little linker margin. */
 PRIVATE uint8  s_u8Mode;
 PRIVATE bool_t s_bNwkUp;
+/* The last ZPS_eAplZdoStartStack() of BDB's coordinator start returned
+ * success (HUBNCP_vObserveStackStart). */
+PRIVATE bool_t s_bStartOk;
 PRIVATE uint32 s_u32BootNonce;
 /* Why the persisted state was rejected at boot (0: it was not). */
 PRIVATE uint8  s_u8PersistReject;
@@ -309,6 +312,15 @@ PUBLIC void HUBNCP_vBoot(void)
     vSL_WriteMessage(E_SL_MSG_HUB_READY, u8Length, au8Tx, 0);
 }
 
+PUBLIC void HUBNCP_vObserveStackStart(uint8 u8Status)
+{
+    s_bStartOk = (u8Status == (uint8)ZPS_E_SUCCESS);
+    if (!s_bStartOk)
+    {
+        s_bNwkUp = FALSE;
+    }
+}
+
 PUBLIC void HUBNCP_vObserveBdbInit(void)
 {
     /* BDB_vStart() of a node on a network: the coordinator's stored network
@@ -318,7 +330,10 @@ PUBLIC void HUBNCP_vObserveBdbInit(void)
      * "stored, not up" for the whole boot (seen on a JN5169: the NWK frame
      * counter kept rising). A later ZPS_EVENT_NWK_FAILED_TO_START still
      * clears it. */
-    if (sZllState.eNodeState == E_RUNNING && sBDB.sAttrib.bbdbNodeIsOnANetwork)
+    /* BDB reports INIT_SUCCESS whatever the stack start returned
+     * (bdb_start.c, bdb_nf.c): only an accepted start counts. */
+    if (sZllState.eNodeState == E_RUNNING && sBDB.sAttrib.bbdbNodeIsOnANetwork &&
+        s_bStartOk)
     {
         s_bNwkUp = TRUE;
     }
