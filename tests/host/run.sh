@@ -61,6 +61,17 @@ status=$?
 rm -f "$OUT"
 [ $status -eq 0 ] || exit $status
 
+# The serial link's receive state machine (SerialLink.c, HUB_NCP).
+# shellcheck disable=SC2086
+"$CC" -std=gnu99 $INLINE_FLAG -fshort-enums -O1 -g \
+    -fno-stack-protector -D_FORTIFY_SOURCE=0 -w \
+    $FLAGS -I"$SRC_DIR" \
+    "$SRC_DIR/SerialLink.c" "$ROOT/tests/host/serial_link_host_test.c" \
+    -o "$OUT"
+"$OUT" || status=1
+rm -f "$OUT"
+[ $status -eq 0 ] || exit $status
+
 # RF module variants: rf_module.c with NXP's own AHI_ModuleConfiguration.c,
 # once per variant (docs/RF_MODULE_VARIANTS.md).
 for variant in JN5169_M00_ETSI JN5169_M03_ETSI JN5169_M00_FCC JN5169_M03_FCC \

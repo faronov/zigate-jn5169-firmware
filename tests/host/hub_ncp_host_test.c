@@ -665,6 +665,58 @@ static void test_net_state(void)
     CHECK_EQ(g_frames[1].data[4], HUBNCP_NODE_NETWORK_DOWN);
 }
 
+/* The persisted application state is checked at boot: another firmware's
+ * record (a router's, a wrong size, a corrupt one) is reported as node
+ * state 3 and refuses a restore; a network the host forms clears it. */
+static void test_persisted_state(void)
+{
+    uint8 r[3] = {1, 0, 9};
+    tsZllState st;
+    g_test = "persisted_state";
+    reset_fakes();
+    memset(&st, 0, sizeof st);
+    /* No record: a factory-new node. */
+    CHECK_EQ(HUBNCP_u8CheckPersistedState(PDM_E_STATUS_INVLD_PARAM, 0, &st), HUBNCP_PERSIST_OK);
+    /* This image's coordinator, running. */
+    st.eState = NOT_FACTORY_NEW;
+    st.eNodeState = E_RUNNING;
+    st.u8DeviceType = ZPS_ZDO_DEVICE_COORD;
+    CHECK_EQ(HUBNCP_u8CheckPersistedState(PDM_E_STATUS_OK, sizeof st, &st), HUBNCP_PERSIST_OK);
+    CHECK_EQ(HUBNCP_u8CheckPersistedState(PDM_E_STATUS_RECOVERED, sizeof st, &st), HUBNCP_PERSIST_OK);
+    /* Rejected. */
+    CHECK_EQ(HUBNCP_u8CheckPersistedState(PDM_E_STATUS_OK, sizeof st - 1, &st), HUBNCP_PERSIST_BAD_SIZE);
+    CHECK_EQ(HUBNCP_u8CheckPersistedState(PDM_E_STATUS_USER_BUFFER_SIZE, sizeof st, &st), HUBNCP_PERSIST_READ_FAILED);
+    st.u8DeviceType = 1;    /* a router's state */
+    CHECK_EQ(HUBNCP_u8CheckPersistedState(PDM_E_STATUS_OK, sizeof st, &st), HUBNCP_PERSIST_NOT_COORDINATOR);
+    st.u8DeviceType = ZPS_ZDO_DEVICE_COORD;
+    st.eState = FACTORY_NEW;
+    CHECK_EQ(HUBNCP_u8CheckPersistedState(PDM_E_STATUS_OK, sizeof st, &st), HUBNCP_PERSIST_NOT_COORDINATOR);
+    st.eState = (typeof(st.eState))0x42;
+    CHECK_EQ(HUBNCP_u8CheckPersistedState(PDM_E_STATUS_OK, sizeof st, &st), HUBNCP_PERSIST_BAD_STATE);
+    st.eState = NOT_FACTORY_NEW;
+    st.eNodeState = (teNODE_STATES)7;
+    CHECK_EQ(HUBNCP_u8CheckPersistedState(PDM_E_STATUS_OK, sizeof st, &st), HUBNCP_PERSIST_BAD_STATE);
+    /* Reported until a network starts. */
+    cmd(E_SL_MSG_HUB_NET_STATE_REQ, r, 3);
+    CHECK_EQ(g_frames[1].data[4], HUBNCP_NODE_PERSIST_REJECTED);
+    HUBNCP_vBoot();
+    CHECK_EQ(g_frames[g_nframes - 1].data[8], HUBNCP_NODE_PERSIST_REJECTED);
+    {
+        ZPS_tsAfEvent ev; memset(&ev, 0, sizeof ev);
+        ev.eType = ZPS_EVENT_NWK_STARTED;
+        HUBNCP_vObserveStackEvent(&ev);
+    }
+    cmd(E_SL_MSG_HUB_NET_STATE_REQ, r, 3);
+    CHECK(g_frames[1].data[4] != HUBNCP_NODE_PERSIST_REJECTED);
+    /* Back to a clean state for the other tests. */
+    CHECK_EQ(HUBNCP_u8CheckPersistedState(PDM_E_STATUS_INVLD_PARAM, 0, &st), HUBNCP_PERSIST_OK);
+    {
+        ZPS_tsAfEvent ev; memset(&ev, 0, sizeof ev);
+        ev.eType = ZPS_EVENT_NWK_FAILED_TO_START;
+        HUBNCP_vObserveStackEvent(&ev);
+    }
+}
+
 static void test_table_page(void)
 {
     uint8 r[5] = {1, 0, 1, HUBNCP_TABLE_ADDRESS_MAP, 0};
@@ -1047,6 +1099,7 @@ int main(void)
     test_set_mode();
     test_aps_send();
     test_net_state();
+    test_persisted_state();
     test_table_page();
     test_link_key();
     test_passthrough();

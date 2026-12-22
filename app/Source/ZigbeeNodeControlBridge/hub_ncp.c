@@ -78,6 +78,8 @@ extern bool_t bCtrlFlow;
 PRIVATE uint8  s_u8Mode;
 PRIVATE bool_t s_bNwkUp;
 PRIVATE uint32 s_u32BootNonce;
+/* Why the persisted state was rejected at boot (0: it was not). */
+PRIVATE uint8  s_u8PersistReject;
 
 /****************************************************************************/
 /***        Helpers                                                       ***/
@@ -126,6 +128,10 @@ PRIVATE bool_t bHubIeeeValid(uint64 u64Ieee)
 
 PRIVATE uint8 u8HubNodeState(void)
 {
+    if (s_u8PersistReject != HUBNCP_PERSIST_OK)
+    {
+        return HUBNCP_NODE_PERSIST_REJECTED;
+    }
     if (sZllState.eNodeState != E_RUNNING)
     {
         return HUBNCP_NODE_NO_NETWORK;
@@ -192,6 +198,43 @@ PRIVATE uint8 u8HubRestoreRspPrefix(uint8 *pu8Tx, uint32 u32Transaction,
 /***        Boot and stack observation                                    ***/
 /****************************************************************************/
 
+PUBLIC uint8 HUBNCP_u8CheckPersistedState(PDM_teStatus eStatus,
+                                          uint16 u16BytesRead,
+                                          const tsZllState *psState)
+{
+    uint8 u8Reason = HUBNCP_PERSIST_OK;
+
+    if (eStatus != PDM_E_STATUS_OK && eStatus != PDM_E_STATUS_RECOVERED)
+    {
+        /* No record (a factory-new node) reads nothing; anything else is a
+         * record that could not be read. */
+        if (u16BytesRead != 0U)
+        {
+            u8Reason = HUBNCP_PERSIST_READ_FAILED;
+        }
+    }
+    else if (u16BytesRead != (uint16)sizeof(tsZllState))
+    {
+        u8Reason = HUBNCP_PERSIST_BAD_SIZE;
+    }
+    else if ((psState->eState != FACTORY_NEW &&
+              psState->eState != NOT_FACTORY_NEW &&
+              psState->eState != PDM_UPDATE) ||
+             (psState->eNodeState != E_STARTUP &&
+              psState->eNodeState != E_RUNNING))
+    {
+        u8Reason = HUBNCP_PERSIST_BAD_STATE;
+    }
+    else if (psState->eNodeState == E_RUNNING &&
+             (psState->eState != NOT_FACTORY_NEW ||
+              psState->u8DeviceType != ZPS_ZDO_DEVICE_COORD))
+    {
+        u8Reason = HUBNCP_PERSIST_NOT_COORDINATOR;
+    }
+    s_u8PersistReject = u8Reason;
+    return u8Reason;
+}
+
 PUBLIC void HUBNCP_vBoot(void)
 {
     uint8 au8Tx[HUBNCP_READY_LEN];
@@ -215,7 +258,9 @@ PUBLIC void HUBNCP_vObserveStackEvent(const ZPS_tsAfEvent *psStackEvent)
 {
     if (psStackEvent->eType == ZPS_EVENT_NWK_STARTED)
     {
+        /* A network the host formed replaces what was rejected. */
         s_bNwkUp = TRUE;
+        s_u8PersistReject = HUBNCP_PERSIST_OK;
     }
     else if (psStackEvent->eType == ZPS_EVENT_NWK_FAILED_TO_START)
     {

@@ -22,6 +22,8 @@
 
 #include <jendefs.h>
 #include "zps_apl_af.h"
+#include "PDM.h"
+#include "app_common.h"
 
 #ifndef HUB_NCP
 #error "hub_ncp.h must only be included in HUB_NCP=1 builds"
@@ -142,6 +144,17 @@
 #define HUBNCP_NODE_NO_NETWORK            (0U)
 #define HUBNCP_NODE_NETWORK_DOWN          (1U)
 #define HUBNCP_NODE_NETWORK_UP            (2U)
+/* The application's persisted state (PDM record 0x0001) was not this
+ * image's coordinator state (another firmware's, or corrupt): the node runs
+ * factory new, the record stays until the host erases it (0x0012). */
+#define HUBNCP_NODE_PERSIST_REJECTED      (3U)
+
+/* Why a persisted state was rejected (HUBNCP_u8CheckPersistedState). */
+#define HUBNCP_PERSIST_OK                 (0U)
+#define HUBNCP_PERSIST_READ_FAILED        (1U)
+#define HUBNCP_PERSIST_BAD_SIZE           (2U)
+#define HUBNCP_PERSIST_BAD_STATE          (3U)
+#define HUBNCP_PERSIST_NOT_COORDINATOR    (4U)
 
 /* 32-bit hub capability bitmap in HUB_INFO. */
 #define HUBNCP_CAP_PASSTHROUGH_ZCL        (1UL << 0)
@@ -157,6 +170,9 @@
 /* Bit 10 is reserved for APS fragmentation once it is verified on hardware;
  * this image does not claim it. */
 #define HUBNCP_CAP_FRAGMENTATION          (1UL << 10)
+/* The persisted state is checked at boot (node state 3 when rejected), and
+ * END completes a serial frame only while one is being received. */
+#define HUBNCP_CAP_PERSIST_CHECK          (1UL << 11)
 #define HUBNCP_CAP_BITMAP                 ( HUBNCP_CAP_PASSTHROUGH_ZCL    \
                                           | HUBNCP_CAP_PASSTHROUGH_ZDO    \
                                           | HUBNCP_CAP_APS_SEND           \
@@ -166,10 +182,18 @@
                                           | HUBNCP_CAP_RESTORE_CORE       \
                                           | HUBNCP_CAP_RESTORE_DEVICES    \
                                           | HUBNCP_CAP_SERIAL_STRICT_LENGTH \
-                                          | HUBNCP_CAP_READY_EVENT )
+                                          | HUBNCP_CAP_READY_EVENT        \
+                                          | HUBNCP_CAP_PERSIST_CHECK )
 
 #define HUBNCP_CHIP_JN5169                (0x5169U)
 #define HUBNCP_SDK_BUILD                  (2395U)
+
+/* Boot, before the stack: checks the application's persisted state just
+ * read (status, bytes read, the record); HUBNCP_PERSIST_OK or why not. A
+ * rejected state is reported as node state 3 until a network starts. */
+PUBLIC uint8 HUBNCP_u8CheckPersistedState(PDM_teStatus eStatus,
+                                          uint16 u16BytesRead,
+                                          const tsZllState *psState);
 
 /* Boot: draws the session nonce and emits E_SL_MSG_HUB_READY. */
 PUBLIC void HUBNCP_vBoot(void);

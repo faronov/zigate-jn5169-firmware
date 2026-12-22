@@ -119,7 +119,7 @@ jobs:
       - name: Verify hub firmware
         working-directory: app/Build/ZigbeeNodeControlBridge
         run: |
-          echo "59a9f8da648340aedd0748bcb9c36171eade4df8766ea2e3b6ba103ad74b46be  $FIRMWARE_BASENAME.bin" | sha256sum --check
+          echo "b58732e6567410cd83406eb9fcc079ffd079b3dcc3aa937d59615882401fb9c2  $FIRMWARE_BASENAME.bin" | sha256sum --check
           sha256sum "$FIRMWARE_BASENAME.elf"
           "$RUNNER_TEMP/ba2-toolchain/ba-elf-ba2/bin/ba-elf-size" "$FIRMWARE_BASENAME.elf"
 
@@ -133,6 +133,11 @@ jobs:
             app/Build/ZigbeeNodeControlBridge/${{ env.FIRMWARE_BASENAME }}.map
           if-no-files-found: error
           retention-days: 14
+
+      - name: A variant switch without clean rebuilds everything
+        env:
+          TOOLCHAIN_ROOT: ${{ runner.temp }}/ba2-toolchain
+        run: sh scripts/check-incremental.sh
 
   build-variants:
     # RF module variants (docs/RF_MODULE_VARIANTS.md): every variant builds

@@ -558,6 +558,10 @@ PRIVATE void vInitialiseApp ( void )
     uint16            u16DataBytesRead;
     BDB_tsInitArgs    sArgs;
     uint8             u8DeviceType;
+#ifdef HUB_NCP
+    tsZllState        sZllDefault = sZllState;
+    PDM_teStatus      eZllStatus;
+#endif
 
     PDM_eInitialise ( 63 );
     //APP_MigratePDM();
@@ -574,10 +578,25 @@ PRIVATE void vInitialiseApp ( void )
 
     sZllState.eNodeState =  E_STARTUP;
     /* Restore any application data previously saved to flash */
+#ifdef HUB_NCP
+    u16DataBytesRead = 0;
+    eZllStatus =
+#endif
     PDM_eReadDataFromRecord ( PDM_ID_APP_ZLL_CMSSION,
                               &sZllState,
                               sizeof ( tsZllState ),
                               &u16DataBytesRead );
+#ifdef HUB_NCP
+    if (HUBNCP_u8CheckPersistedState(eZllStatus, u16DataBytesRead, &sZllState) !=
+            HUBNCP_PERSIST_OK)
+    {
+        /* Another firmware's record, or a corrupt one: run factory new and
+         * report it (node state 3); the record stays until the host erases
+         * the persistent data. */
+        sZllDefault.eNodeState = E_STARTUP;
+        sZllState = sZllDefault;
+    }
+#endif
 #ifdef FULL_FUNC_DEVICE
     PDM_eReadDataFromRecord ( PDM_ID_APP_END_P_TABLE,
                               &sEndpointTable,

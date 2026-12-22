@@ -33,11 +33,11 @@ without this source change: its BIN SHA-256 stays
 Two clean pinned-BA2 builds of the hub image produced:
 
 ```
-text=268244 data=2104 bss=30589; linker RAM margin=76 bytes
-BIN size 270356 bytes (ends 24556 bytes below the flash TCLK sector at 0x48000)
-BIN sha256 59a9f8da648340aedd0748bcb9c36171eade4df8766ea2e3b6ba103ad74b46be
+text=268424 data=2104 bss=30589; linker RAM margin=76 bytes
+BIN size 270536 bytes (ends 24376 bytes below the flash TCLK sector at 0x48000)
+BIN sha256 b58732e6567410cd83406eb9fcc079ffd079b3dcc3aa937d59615882401fb9c2
 DIAG capability bitmap 0x00000000001DC60F, DIAG_FW_BUILD_ID=0x011CC53E
-hub capability bitmap 0x000003FF
+hub capability bitmap 0x00000BFF
 ```
 
 The hub layer adds 6 bytes of state (8 with alignment). Responses go into
@@ -117,9 +117,19 @@ Request: `version, token:u16, host_abi_major, host_abi_minor`.
 
 Hub capability bits: 0 ZCL passthrough, 1 ZDO passthrough, 2 HUB_APS_SEND,
 3 broadcast classes, 4 table pages, 5 link keys, 6 restore core, 7 restore
-devices, 8 strict serial length, 9 ready event. Bit 10 is reserved for APS
-fragmentation, which this image does **not** claim. Diagnostic bit 17
-(BackupCapable) stays clear.
+devices, 8 strict serial length, 9 ready event, 11 persisted-state check
+(node state 3, below; and END completes a serial frame only while one is
+being received: a stray END never runs the previous command again). Bit 10
+is reserved for APS fragmentation, which this image does **not** claim.
+Diagnostic bit 17 (BackupCapable) stays clear.
+
+At boot, before the stack starts, the image checks the application's
+persisted state (PDM record `0x0001`): read status, size, state ranges and
+the coordinator role of a running node. Another firmware's record (a
+router's, Lumi-Router's) or a corrupt one is not used: the node runs
+factory new, reports node state 3 in HUB_NET_STATE and HUB_READY, and
+refuses a restore; the record stays until the host erases the persistent
+data (`0x0012`). A network the host forms clears the state.
 
 ## 0x0D31 / 0x8D31 HUB_SET_MODE
 
@@ -222,7 +232,7 @@ Request: `version, token:u16`. Response:
 | Offset | Field |
 |---|---|
 | 0 | version, 1 token:u16, 3 status |
-| 4 | node state: 0 no network, 1 stored network not reported up, 2 up (`ZPS_EVENT_NWK_STARTED` seen) |
+| 4 | node state: 0 no network, 1 stored network not reported up, 2 up (`ZPS_EVENT_NWK_STARTED` seen), 3 persisted state rejected (another firmware's or corrupt; erase first) |
 | 5 | device type (0 coordinator) |
 | 6 | IEEE:u64 |
 | 14 | NWK address:u16 |
