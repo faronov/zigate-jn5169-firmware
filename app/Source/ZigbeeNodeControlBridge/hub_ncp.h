@@ -173,6 +173,10 @@
 /* The persisted state is checked at boot (node state 3 when rejected), and
  * END completes a serial frame only while one is being received. */
 #define HUBNCP_CAP_PERSIST_CHECK          (1UL << 11)
+/* A network resumed at boot is reported up (node state 2) once BDB has
+ * restarted it, as one formed or started now: a host need not confirm a
+ * stored network with 0x0024. */
+#define HUBNCP_CAP_RESUMED_NETWORK_UP     (1UL << 12)
 #define HUBNCP_CAP_BITMAP                 ( HUBNCP_CAP_PASSTHROUGH_ZCL    \
                                           | HUBNCP_CAP_PASSTHROUGH_ZDO    \
                                           | HUBNCP_CAP_APS_SEND           \
@@ -183,7 +187,8 @@
                                           | HUBNCP_CAP_RESTORE_DEVICES    \
                                           | HUBNCP_CAP_SERIAL_STRICT_LENGTH \
                                           | HUBNCP_CAP_READY_EVENT        \
-                                          | HUBNCP_CAP_PERSIST_CHECK )
+                                          | HUBNCP_CAP_PERSIST_CHECK      \
+                                          | HUBNCP_CAP_RESUMED_NETWORK_UP )
 
 #define HUBNCP_CHIP_JN5169                (0x5169U)
 #define HUBNCP_SDK_BUILD                  (2395U)
