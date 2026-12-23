@@ -99,6 +99,12 @@
 
 #include "pdm_flash.h"
 
+#include "rf_module.h"
+
+#ifdef HUB_NCP
+#include "hub_ncp.h"
+#endif
+
 /****************************************************************************/
 /***        Macro Definitions                                             ***/
 /****************************************************************************/
@@ -344,7 +350,13 @@ PUBLIC void vAppMain(void)
 
 #if (JENNIC_CHIP_FAMILY == JN516x)
     vAHI_WatchdogException ( TRUE );
+#ifdef RF_MODULE_ID
+    /* RF_MODULE build variant: the module's compliance limits and front-end
+     * control (rf_module.h) instead of the stock HPM05 call. */
+    RFMODULE_vConfigure();
+#else
     vAppApiSetHighPowerMode(bPowerCEFCC, TRUE);
+#endif
 
 #else
     vAHI_WatchdogException ( TRUE , vWatchdogHandler );
@@ -435,6 +447,11 @@ PUBLIC void vAppMain(void)
                           ( uint8* ) &sZllState.eNodeState,
                           0 );
     }
+#ifdef HUB_NCP
+    /* After the stock restart frame: a session nonce and the hub ready
+     * event. Hub modes start off after every reset. */
+    HUBNCP_vBoot();
+#endif
     APP_vMainLoop();
 
 }
@@ -541,6 +558,10 @@ PRIVATE void vInitialiseApp ( void )
     uint16            u16DataBytesRead;
     BDB_tsInitArgs    sArgs;
     uint8             u8DeviceType;
+#ifdef HUB_NCP
+    tsZllState        sZllDefault = sZllState;
+    PDM_teStatus      eZllStatus;
+#endif
 
     PDM_eInitialise ( 63 );
     //APP_MigratePDM();
@@ -557,11 +578,40 @@ PRIVATE void vInitialiseApp ( void )
 
     sZllState.eNodeState =  E_STARTUP;
     /* Restore any application data previously saved to flash */
+#ifdef HUB_NCP
+    u16DataBytesRead = 0;
+    eZllStatus = HUBNCP_eReadRecordExact ( PDM_ID_APP_ZLL_CMSSION,
+                                           &sZllState,
+                                           sizeof ( tsZllState ),
+                                           &u16DataBytesRead );
+#else
     PDM_eReadDataFromRecord ( PDM_ID_APP_ZLL_CMSSION,
                               &sZllState,
                               sizeof ( tsZllState ),
                               &u16DataBytesRead );
+#endif
+#ifdef HUB_NCP
+    if (HUBNCP_u8CheckPersistedState(eZllStatus, u16DataBytesRead, &sZllState) !=
+            HUBNCP_PERSIST_OK)
+    {
+        /* Another firmware's record, or a corrupt one: run factory new and
+         * report it (node state 3); the record stays until the host erases
+         * the persistent data. */
+        sZllDefault.eNodeState = E_STARTUP;
+        sZllState = sZllDefault;
+    }
+#endif
 #ifdef FULL_FUNC_DEVICE
+#ifdef HUB_NCP
+    HUBNCP_eReadRecordExact ( PDM_ID_APP_END_P_TABLE,
+                              &sEndpointTable,
+                              sizeof ( tsZllEndpointInfoTable ),
+                              &u16DataBytesRead );
+    HUBNCP_eReadRecordExact ( PDM_ID_APP_GROUP_TABLE,
+                              &sGroupTable,
+                              sizeof ( tsZllGroupInfoTable ),
+                              &u16DataBytesRead );
+#else
     PDM_eReadDataFromRecord ( PDM_ID_APP_END_P_TABLE,
                               &sEndpointTable,
                               sizeof ( tsZllEndpointInfoTable ),
@@ -570,6 +620,7 @@ PRIVATE void vInitialiseApp ( void )
                               &sGroupTable,
                               sizeof ( tsZllGroupInfoTable ),
                               &u16DataBytesRead );
+#endif
 #endif
   //  ZPS_u32MacSetTxBuffers  ( 5 );
 

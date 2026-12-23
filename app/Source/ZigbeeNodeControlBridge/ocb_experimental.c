@@ -484,3 +484,13 @@ PUBLIC void OCBEXP_vHandleAbort(uint16 u16Len, const uint8 *pu8Rx)
     vSL_WriteMessage(E_SL_MSG_OCBEXP_ABORT_RSP, u8Length, s_au8ExpTx, 0);
     vExpWipe(s_au8ExpTx, sizeof(s_au8ExpTx));
 }
+
+PUBLIC bool_t OCBEXP_bIsUnlocked(uint32 u32Transaction)
+{
+    return bExpUnlocked(u32Transaction);
+}
+
+PUBLIC void OCBEXP_vLock(void)
+{
+    vExpLock();
+}

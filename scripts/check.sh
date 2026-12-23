@@ -113,7 +113,9 @@ awk '
 
 # One cached restore load prevents recurring NWK_STARTED events from rereading
 # flash. The second read site immediately verifies a successful SET-side save.
-if [ "$(grep -c 'PDM_eReadDataFromRecord(PDM_ID_APP_TX_POWER' "$AHI")" -ne 2 ]; then
+# (AHI_PDM_READ: PDM_eReadDataFromRecord, or in the hub image the exact-size
+# read HUBNCP_eReadRecordExact.)
+if [ "$(grep -c 'AHI_PDM_READ(PDM_ID_APP_TX_POWER' "$AHI")" -ne 2 ]; then
     echo "TX-power PDM must have one cached load and one save-verification read" >&2
     exit 1
 fi
@@ -121,7 +123,7 @@ grep -A4 'bAPP_AHILoadStoredTxPower(&u8StoredTxPower)' "$AHI" \
     | grep -q 'u8StoredTxPower == u8TxPower'
 grep -A6 'u8StoredTxPower == u8TxPower' "$AHI" | grep -q 'return TRUE'
 grep -A9 'PDM_eSaveRecordData(PDM_ID_APP_TX_POWER' "$AHI" \
-    | grep -q 'PDM_eReadDataFromRecord(PDM_ID_APP_TX_POWER'
+    | grep -q 'AHI_PDM_READ(PDM_ID_APP_TX_POWER'
 
 # SET must read the old PIB before the short-circuited SET expression so every
 # post-mutation failure has a rollback value.
@@ -769,6 +771,91 @@ fi
 
 if grep -Eq '^[[:space:]]*APP_MigratePDM[[:space:]]*\(' "$START"; then
     echo "unsafe legacy PDM migration is enabled" >&2
+    exit 1
+fi
+
+# Hub NCP ABI (docs/HUB_NCP_ABI.md). A separate HUB_NCP=1 image: default-off,
+# only on top of the experimental trusted-serial key export, never claiming
+# BackupCapable, leaving Green Power with the firmware, freeing refused APDUs,
+# and never restoring over an existing network or without the unlock.
+HUB_C=app/Source/ZigbeeNodeControlBridge/hub_ncp.c
+HUB_H=app/Source/ZigbeeNodeControlBridge/hub_ncp.h
+HUB_DOC=docs/HUB_NCP_ABI.md
+grep -Eq '^HUB_NCP[[:space:]]+\?= 0$' "$MAKEFILE"
+grep -q 'HUB_NCP requires OCB_KEY_EXPORT_RESTORE_EXPERIMENTAL=1' "$MAKEFILE"
+grep -q 'APPSRC += hub_ncp.c' "$MAKEFILE"
+if make -s -C app/Build/ZigbeeNodeControlBridge HUB_NCP=1 \
+        OCB_KEY_EXPORT_RESTORE_EXPERIMENTAL=0 -n all >/dev/null 2>&1; then
+    echo "Makefile accepted HUB_NCP without experimental key export" >&2
+    exit 1
+fi
+grep -Eq '#define[[:space:]]+DIAG_CAP_BIT_HUB_NCP[[:space:]]+\(\(\(uint64\)1U\)[[:space:]]*<<[[:space:]]*20\)' "$HEADER"
+grep -A1 -E '^#ifdef[[:space:]]+HUB_NCP$' "$HEADER" \
+    | grep -Eq '^#define[[:space:]]+DIAG_CAP_HUB_BITMAP[[:space:]]+DIAG_CAP_BIT_HUB_NCP$'
+if grep -A12 'define HUBNCP_CAP_BITMAP' "$HUB_H" | grep -q 'HUBNCP_CAP_FRAGMENTATION'; then
+    echo "hub image claims unverified APS fragmentation" >&2
+    exit 1
+fi
+grep -q 'u8LocalEndpoint == GREENPOWER_END_POINT_ID' "$HUB_C"
+grep -q 'OCBEXP_bIsUnlocked' "$HUB_C"
+grep -q 'u8Status = HUBNCP_RESTORE_STATUS_NOT_FACTORY_NEW;' "$HUB_C"
+grep -B3 'u8Status = HUBNCP_STATUS_STACK_REFUSED;' "$HUB_C" \
+    | grep -q 'PDUM_eAPduFreeAPduInstance(hAPdu);'
+grep -q 'vHubWipe(au8Key, sizeof(au8Key));' "$HUB_C"
+grep -q 'vHubWipe(asSecMat, sizeof(asSecMat));' "$HUB_C"
+PASS_LINE=$(grep -n 'HUBNCP_bPassthrough(psBdbEvent' "$ZCL_EVENTS" | cut -d: -f1)
+ROUTE_LINE=$(grep -n 'APP_vHandleStackEvents ( &psBdbEvent' "$ZCL_EVENTS" | cut -d: -f1)
+if [ -z "$PASS_LINE" ] || [ -z "$ROUTE_LINE" ] || [ "$PASS_LINE" -ge "$ROUTE_LINE" ]; then
+    echo "hub passthrough is not ahead of endpoint routing" >&2
+    exit 1
+fi
+for opcode in 30 31 32 33 34 36 37 38 39; do
+    grep -qi "0x0D$opcode.*0x8D$opcode" "$HUB_DOC" || {
+        echo "hub opcode 0x0D$opcode is undocumented" >&2
+        exit 1
+    }
+done
+grep -qi '0x8D35' "$HUB_DOC"
+grep -qi '0x8D3F' "$HUB_DOC"
+grep -q 'not hardware-qualified' "$HUB_DOC"
+
+# RF module variants (docs/RF_MODULE_VARIANTS.md): LEGACY stays the default
+# image; NXP modules use NXP's own table, whose entries must equal the
+# limits this firmware reports and enforces (the host tests compile NXP's
+# file for every variant; these greps pin the table lines themselves).
+RF_H=app/Source/ZigbeeNodeControlBridge/rf_module.h
+RF_C=app/Source/ZigbeeNodeControlBridge/rf_module.c
+RF_DOC=docs/RF_MODULE_VARIANTS.md
+NXP_MODULES=Components/HardwareAPI/Source/AHI_ModuleConfiguration.c
+grep -Eq '^RF_MODULE[[:space:]]+\?= LEGACY$' "$MAKEFILE"
+grep -q 'RF_MODULE=$(RF_MODULE) is not one of' "$MAKEFILE"
+if make -s -C app/Build/ZigbeeNodeControlBridge RF_MODULE=BOGUS -n all >/dev/null 2>&1; then
+    echo "Makefile accepted an unknown RF_MODULE" >&2
+    exit 1
+fi
+grep -q 'vAppApiSetComplianceLimits(8, 8, 48);' "$NXP_MODULES"
+grep -q 'vAppApiSetComplianceLimits(8, 4, 48);' "$NXP_MODULES"
+grep -q 'vAppApiSetComplianceLimits(0, -10, 81);' "$NXP_MODULES"
+grep -A8 'RF_MODULE_ZHWG11LM_SKY66112)' "$RF_H" | grep -Eq 'RF_MODULE_ID[[:space:]]+\(8U\)'
+grep -A8 'RF_MODULE_ZHWG11LM_SKY66112)' "$RF_H" | grep -Eq 'RFMODULE_TX_MAX[[:space:]]+\(-2\)'
+grep -A8 'RF_MODULE_ZHWG11LM_SKY66112)' "$RF_H" | grep -Eq 'RFMODULE_TX_MAX_CH26[[:space:]]+\(-10\)'
+grep -A8 'RF_MODULE_ZHWG11LM_SKY66112)' "$RF_H" | grep -Eq 'RFMODULE_CCA[[:space:]]+\(97U\)'
+grep -q 'vAHI_HighPowerModuleEnable(FALSE, FALSE);' "$RF_C"
+grep -A6 'case (E_SL_MSG_SET_CE_FCC):' "$ZNC_CMDS" | grep -q 'u8Status = E_SL_MSG_STATUS_INCORRECT_PARAMETERS;'
+grep -A4 'PRIVATE bool_t bAPP_AHIIsValidTxPower(uint8 u8TxPower)$' "$AHI" | grep -q '#ifdef RF_MODULE_ID'
+grep -q 'RFMODULE_bTxPowerAllowed(u8TxPower)' "$AHI"
+grep -Eq '#define[[:space:]]+DIAG_CAP_BIT_RF_MODULE[[:space:]]+\(\(\(uint64\)1U\)[[:space:]]*<<[[:space:]]*21\)' "$HEADER"
+grep -q '#include "rf_module.h"' "$HEADER"
+grep -qi '0x0D2D.*0x8D2D' "$RF_DOC"
+grep -q 'Lumi-Router-JN5169' "$RF_DOC"
+grep -q 'no code was copied' "$RF_DOC"
+
+# Every image must end below the flash TCLK credential area (sector 9 of
+# 32 KiB, app_start.c), which the stack writes at run time.
+BIN=app/Build/ZigbeeNodeControlBridge/ZigbeeNodeControlBridge_JN5169_GP_Proxy_COORDINATOR_115200.bin
+grep -q 'sSet.u8SectorSet   = 9;' "$START"
+if [ -f "$BIN" ] && [ "$(wc -c < "$BIN")" -ge 294912 ]; then
+    echo "firmware image reaches the flash TCLK credential sector" >&2
     exit 1
 fi
 

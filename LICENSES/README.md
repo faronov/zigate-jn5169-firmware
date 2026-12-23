@@ -49,3 +49,15 @@ retain their notices.
 Local changes are committed directly on top of the preserved SDK history. They
 remain subject to the license terms of the files they modify. Superseded TCLK
 diagnostic patch snapshots are not distributed in this repository.
+
+## 4. References used without copying code
+
+- `app/Source/ZigbeeNodeControlBridge/rf_module.[ch]`: the limits, CCA
+  threshold and front-end enable for the Aqara ZHWG11LM module (Skyworks
+  SKY66112-11 FEM) follow the values published, with their rationale, by
+  `https://github.com/igorlistopad/Lumi-Router-JN5169` (Apache-2.0),
+  `src/app_router_node.c` lines 79–95. Only those values were taken; the
+  implementation is original and uses the NXP APIs above. The NXP module
+  limits come from the SDK's own
+  `Components/HardwareAPI/Source/AHI_ModuleConfiguration.c`, called as is.
+  See `docs/RF_MODULE_VARIANTS.md`.

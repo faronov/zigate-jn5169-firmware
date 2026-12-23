@@ -143,6 +143,38 @@ endif
 CFLAGS += -DOCB_KEY_EXPORT_RESTORE_EXPERIMENTAL
 endif
 
+# Hub NCP ABI (docs/HUB_NCP_ABI.md): passthrough, strict APS send, network
+# state, table pages, install-code keys and the EXPERIMENTAL, unqualified
+# restore. A separate image for a host that owns ZCL and the device database
+# (zigbee-rs-hub); off by default so the stock-compatible image is unchanged.
+HUB_NCP                ?= 0
+
+ifeq ($(HUB_NCP),1)
+ifneq ($(OCB_KEY_EXPORT_RESTORE_EXPERIMENTAL),1)
+$(error HUB_NCP requires OCB_KEY_EXPORT_RESTORE_EXPERIMENTAL=1)
+endif
+CFLAGS += -DHUB_NCP
+endif
+
+# RF module variant (docs/RF_MODULE_VARIANTS.md): the module's TX power
+# limits and PA/LNA front-end control, fixed at build time. LEGACY keeps the
+# stock behaviour (vAppApiSetHighPowerMode(HPM05), no compliance limits) and
+# the stock image.
+RF_MODULE              ?= LEGACY
+RF_MODULES             := JN5169_M00_ETSI JN5169_M03_ETSI JN5169_M00_FCC \
+                          JN5169_M03_FCC JN5169_M06_FCC EBYTE_E75_ETSI \
+                          EBYTE_E75_FCC ZHWG11LM_SKY66112
+
+ifneq ($(RF_MODULE),LEGACY)
+ifeq ($(filter $(RF_MODULE),$(RF_MODULES)),)
+$(error RF_MODULE=$(RF_MODULE) is not one of LEGACY $(RF_MODULES))
+endif
+ifneq ($(JENNIC_CHIP),JN5169)
+$(error RF_MODULE variants are defined for JN5169 only)
+endif
+CFLAGS += -DRF_MODULE_$(RF_MODULE)
+endif
+
 ###############################################################################
 
 CFLAGS  += -DUART_BAUD_RATE=$(BAUD)
@@ -266,6 +298,15 @@ APPSRC += zps_key_index_guard.c
 ifeq ($(OCB_KEY_EXPORT_RESTORE_EXPERIMENTAL),1)
 APPSRC += ocb_experimental.c
 endif
+ifeq ($(HUB_NCP),1)
+APPSRC += hub_ncp.c
+endif
+ifneq ($(RF_MODULE),LEGACY)
+APPSRC += rf_module.c
+ifeq ($(JENNIC_CHIP_FAMILY),JN516x)
+APPSRC += AHI_ModuleConfiguration.c
+endif
+endif
 ifeq ($(JENNIC_CHIP_FAMILY),JN517x)
 APPSRC += AHI_ModuleConfiguration.c
 endif
@@ -382,6 +423,8 @@ DIAG_STRICT_OBJS = \
     custom_diag.o \
     zps_key_index_guard.o \
     ocb_experimental.o \
+    hub_ncp.o \
+    rf_module.o \
     app_general_events_handler.o \
     app_zcl_event_handler.o \
     app_Znc_cmds.o \
@@ -404,6 +447,18 @@ APPDEPS         = $(APPOBJS:.o=.d)
 APPLDLIBS := $(foreach lib,$(APPLIBS),$(if $(wildcard $(addprefix $(COMPONENTS_BASE_DIR)/Library/lib,$(addsuffix _$(JENNIC_CHIP).a,$(lib)))),$(addsuffix _$(JENNIC_CHIP),$(lib)),$(addsuffix _$(JENNIC_CHIP_FAMILY),$(lib))))
 LDLIBS := $(APPLDLIBS) $(LDLIBS)
 LDLIBS += JPT_$(JENNIC_CHIP)
+
+###############################################################################
+# Build configuration stamp. Every object and the generated stack files depend
+# on it, and it is rewritten when the configuration changes (RF_MODULE,
+# HUB_NCP, NODE and every other variable that reaches the compiler or the
+# link): switching a variant without `clean` rebuilds everything instead of
+# linking objects built for the previous one.
+CONFIG_STAMP := $(APP_BLD_DIR)/build-config.stamp
+CONFIG_TEXT  := $(subst ',,$(strip $(CFLAGS) $(INCFLAGS) $(LDFLAGS) $(LDLIBS) $(APP_ZPSCFG)))
+ifneq ($(CONFIG_TEXT),$(shell cat $(CONFIG_STAMP) 2>/dev/null))
+$(shell printf '%s\n' '$(CONFIG_TEXT)' > $(CONFIG_STAMP))
+endif
 ###############################################################################
 # Dependency rules
 
@@ -417,11 +472,11 @@ all: $(GENERATED_FILE_NAME).bin
 %.d:
 #    rm -f $*.o
 ifeq ($(JENNIC_CHIP_FAMILY),JN517x)
-$(APP_SRC_DIR)/pdum_gen.c $(APP_SRC_DIR)/pdum_gen.h $(APP_SRC_DIR)/pdum_apdu.S: $(APP_SRC_DIR)/$(APP_ZPSCFG) $(PDUMCONFIG)
+$(APP_SRC_DIR)/pdum_gen.c $(APP_SRC_DIR)/pdum_gen.h $(APP_SRC_DIR)/pdum_apdu.S: $(APP_SRC_DIR)/$(APP_ZPSCFG) $(PDUMCONFIG) $(CONFIG_STAMP)
 	$(info Configuring the PDUM ...)
 	$(PDUMCONFIG) -z $(TARGET) -e LITTLE_ENDIAN_PROCESSOR -f $< -o $(APP_SRC_DIR)
 
-$(APP_SRC_DIR)/zps_gen.c $(APP_SRC_DIR)/zps_gen.h: $(APP_SRC_DIR)/$(APP_ZPSCFG) $(ZPSCONFIG)
+$(APP_SRC_DIR)/zps_gen.c $(APP_SRC_DIR)/zps_gen.h: $(APP_SRC_DIR)/$(APP_ZPSCFG) $(ZPSCONFIG) $(CONFIG_STAMP)
 	$(info Configuring the Zigbee Protocol Stack ...)
 	$(ZPSCONFIG) -n $(TARGET) -e LITTLE_ENDIAN_PROCESSOR -t $(JENNIC_CHIP) -l $(ZPS_NWK_LIB) -a $(ZPS_APL_LIB) -c $(TOOL_COMMON_BASE_DIR)/$(TOOLCHAIN_PATH) -f $< -o $(APP_SRC_DIR)
 
@@ -430,22 +485,22 @@ pdum_gen.o zps_gen.o: CFLAGS += -fno-lto
 endif
 
 ifeq ($(JENNIC_CHIP_FAMILY),JN516x)
-$(APP_SRC_DIR)/pdum_gen.c $(APP_SRC_DIR)/pdum_gen.h $(APP_SRC_DIR)/pdum_apdu.S: $(APP_SRC_DIR)/$(APP_ZPSCFG) $(PDUMCONFIG)
+$(APP_SRC_DIR)/pdum_gen.c $(APP_SRC_DIR)/pdum_gen.h $(APP_SRC_DIR)/pdum_apdu.S: $(APP_SRC_DIR)/$(APP_ZPSCFG) $(PDUMCONFIG) $(CONFIG_STAMP)
 	$(info Configuring the PDUM ...)
 	$(PDUMCONFIG) -z $(TARGET)  -f $< -o $(APP_SRC_DIR)
 
-$(APP_SRC_DIR)/zps_gen.c $(APP_SRC_DIR)/zps_gen.h: $(APP_SRC_DIR)/$(APP_ZPSCFG) $(ZPSCONFIG)
+$(APP_SRC_DIR)/zps_gen.c $(APP_SRC_DIR)/zps_gen.h: $(APP_SRC_DIR)/$(APP_ZPSCFG) $(ZPSCONFIG) $(CONFIG_STAMP)
 	$(info Configuring the Zigbee Protocol Stack ...)
 	$(ZPSCONFIG) -n $(TARGET)  -t $(JENNIC_CHIP) -l $(ZPS_NWK_LIB) -a $(ZPS_APL_LIB) -c $(TOOL_COMMON_BASE_DIR)/$(TOOLCHAIN_PATH) -f $< -o $(APP_SRC_DIR)
 
 endif
 
-%.o: %.S
+%.o: %.S $(CONFIG_STAMP)
 	$(info Assembling $< ...)
 	$(CC) -c -o $(subst Source,Build,$@) $(CFLAGS) $(INCFLAGS) $< -MD -MF $*.d -MP
 	@echo
 
-%.o: %.c $(APP_SRC_DIR)/pdum_gen.c $(APP_SRC_DIR)/pdum_gen.h $(APP_SRC_DIR)/pdum_apdu.S $(APP_SRC_DIR)/zps_gen.c $(APP_SRC_DIR)/zps_gen.h
+%.o: %.c $(APP_SRC_DIR)/pdum_gen.c $(APP_SRC_DIR)/pdum_gen.h $(APP_SRC_DIR)/pdum_apdu.S $(APP_SRC_DIR)/zps_gen.c $(APP_SRC_DIR)/zps_gen.h $(CONFIG_STAMP)
 	$(info Compiling $< ...)
 	$(CC) -c -o $(subst Source,Build,$@) $(CFLAGS) $(INCFLAGS) $< -MD -MF $*.d -MP
 	@echo
@@ -479,7 +534,7 @@ endif
 ################################################################################
 
 clean:
-	rm -f $(APPOBJS) $(APPDEPS) $(GENERATED_FILE_NAME).bin $(GENERATED_FILE_NAME).elf $(GENERATED_FILE_NAME).map $(GENERATED_FILE_NAME)_NOLTO.map *.o *.d
+	rm -f $(CONFIG_STAMP) $(APPOBJS) $(APPDEPS) $(GENERATED_FILE_NAME).bin $(GENERATED_FILE_NAME).elf $(GENERATED_FILE_NAME).map $(GENERATED_FILE_NAME)_NOLTO.map *.o *.d
 	rm -f $(APP_SRC_DIR)/pdum_gen.* $(APP_SRC_DIR)/zps_gen*.* $(APP_SRC_DIR)/pdum_apdu.*
 
 ###############################################################################

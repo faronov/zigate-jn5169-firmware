@@ -35,6 +35,14 @@
 #include "PDM.h"
 #include "dbg.h"
 #include "app_ahi_commands.h"
+#include "rf_module.h"
+#ifdef HUB_NCP
+#include "hub_ncp.h"
+/* A record of another size is not read (it would overrun the buffer). */
+#define AHI_PDM_READ HUBNCP_eReadRecordExact
+#else
+#define AHI_PDM_READ PDM_eReadDataFromRecord
+#endif
 
 /****************************************************************************/
 /***        Macro Definitions                                             ***/
@@ -213,6 +221,14 @@ PUBLIC void APP_vAHIServicePersistedTxPower(void)
 
 PRIVATE bool_t bAPP_AHIIsValidTxPower(uint8 u8TxPower)
 {
+#ifdef RF_MODULE_ID
+    /* Never above the RF module variant's limit: neither a host SET nor a
+     * record persisted by another build may overdrive a front end. */
+    if (!RFMODULE_bTxPowerAllowed(u8TxPower))
+    {
+        return FALSE;
+    }
+#endif
     return (u8TxPower <= 0x0A ||
             (u8TxPower >= 0x20 && u8TxPower <= 0x3F));
 }
@@ -264,7 +280,7 @@ PRIVATE bool_t bAPP_AHILoadStoredTxPower(uint8 *pu8TxPower)
     {
         bAPP_AHIStoredTxPowerLoaded = TRUE;
         bAPP_AHIStoredTxPowerValid =
-            (PDM_eReadDataFromRecord(PDM_ID_APP_TX_POWER,
+            (AHI_PDM_READ(PDM_ID_APP_TX_POWER,
                                      &sRecord,
                                      sizeof(sRecord),
                                      &u16BytesRead) == PDM_E_STATUS_OK &&
@@ -307,7 +323,7 @@ PRIVATE bool_t bAPP_AHISaveTxPower(uint8 u8TxPower)
     if (PDM_eSaveRecordData(PDM_ID_APP_TX_POWER,
                             &sRecord,
                             sizeof(sRecord)) == PDM_E_STATUS_OK &&
-        PDM_eReadDataFromRecord(PDM_ID_APP_TX_POWER,
+        AHI_PDM_READ(PDM_ID_APP_TX_POWER,
                                 &sReadBack,
                                 sizeof(sReadBack),
                                 &u16BytesRead) == PDM_E_STATUS_OK &&
