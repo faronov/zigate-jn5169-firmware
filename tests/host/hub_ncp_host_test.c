@@ -31,6 +31,7 @@
 #include "zps_nwk_pub.h"
 #include "bdb_api.h"
 #include "ZTimer.h"
+#include "AHI_AES.h"
 #include "rnd_pub.h"
 #include "zcl_options.h"
 #include "custom_diag.h"
@@ -111,6 +112,8 @@ static ZPS_tsAplApsKeyDescriptorEntry g_tcKey, g_keyTable[1];
 static ZPS_tsAplApsKeyDescriptorTable g_keyPairTable;
 static ZPS_tsAplApsmeAIBGroupTable    g_groupTable;
 static uint64                  g_flashTclk[ZNC_MAX_TCLK_DEVICES];
+/* Slots whose credential is gone (the flash sector erased, the mapping kept). */
+static bool_t                  g_flashNoKey[ZNC_MAX_TCLK_DEVICES];
 static bool_t                  g_permitJoin;
 
 /* Globals the firmware owns elsewhere. */
@@ -192,6 +195,7 @@ static void reset_fakes(void)
     g_aib.u8KeyType = 2;
 
     memset(g_flashTclk, 0xFF, sizeof g_flashTclk);
+    memset(g_flashNoKey, 0, sizeof g_flashNoKey);
     g_permitJoin = FALSE;
     memset(&sZllState, 0, sizeof sZllState);
     sZllState.eState = FACTORY_NEW;
@@ -275,6 +279,22 @@ PUBLIC uint64 ZPS_u64NwkNibGetMappedIeeeAddr(void *n, uint16 i)
 PUBLIC uint16 ZPS_u16NwkNibFindNwkAddr(void *n, uint64 ieee)
 { (void)n; return ieee == IEEE_DEV ? 0x4321 : 0xFFFE; }
 PUBLIC uint64 ZPS_u64GetFlashMappedIeeeAddress(uint16 i) { return g_flashTclk[i]; }
+PUBLIC bool_t zps_bGetFlashCredential(uint64 ieee, AESSW_Block_u *k, uint16 *idx,
+                                      bool_t tc, bool_t upd)
+{
+    uint16 i;
+    (void)tc; (void)upd;
+    for (i = 0; i < ZNC_MAX_TCLK_DEVICES; i++)
+    {
+        if (g_flashTclk[i] == ieee && !g_flashNoKey[i])
+        {
+            memset(k, 0x5A, sizeof *k);
+            *idx = i;
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
 PUBLIC uint8 ZPS_u8AplGetMaxPayloadSize(void *a, uint16 d) { (void)a; (void)d; return 82; }
 PUBLIC bool_t ZPS_vNwkGetPermitJoiningStatus(void *n) { (void)n; return g_permitJoin; }
 PUBLIC uint8 zps_u8AplZdoGetRadioChannel(void *a) { (void)a; return g_nib.sPersist.u8VsChannel; }
@@ -763,6 +783,85 @@ static void test_persisted_state(void)
     }
 }
 
+/* A coordinator that resumes its stored network at boot: BDB_vStart()
+ * reports BDB_EVENT_INIT_SUCCESS, ZPS no ZPS_EVENT_NWK_STARTED. */
+static void test_resumed_network(void)
+{
+    uint8 r[3] = {1, 0, 9};
+    g_test = "resumed_network";
+    reset_fakes();
+    sZllState.eState = NOT_FACTORY_NEW;
+    sZllState.eNodeState = E_RUNNING;
+    sBDB.sAttrib.bbdbNodeIsOnANetwork = TRUE;
+    cmd(E_SL_MSG_HUB_NET_STATE_REQ, r, 3);
+    CHECK_EQ(g_frames[1].data[4], HUBNCP_NODE_NETWORK_DOWN);
+    /* BDB reports INIT_SUCCESS even when the stack refused to start. */
+    HUBNCP_vObserveStackStart((uint8)ZPS_APL_APS_E_ILLEGAL_REQUEST);
+    HUBNCP_vObserveBdbInit();
+    cmd(E_SL_MSG_HUB_NET_STATE_REQ, r, 3);
+    CHECK_EQ(g_frames[1].data[4], HUBNCP_NODE_NETWORK_DOWN);
+    HUBNCP_vObserveStackStart((uint8)ZPS_E_SUCCESS);
+    HUBNCP_vObserveBdbInit();
+    HUBNCP_vBoot();
+    CHECK_EQ(g_frames[g_nframes - 1].type, E_SL_MSG_HUB_READY);
+    CHECK_EQ(g_frames[g_nframes - 1].data[8], HUBNCP_NODE_NETWORK_UP);
+    cmd(E_SL_MSG_HUB_NET_STATE_REQ, r, 3);
+    CHECK_EQ(g_frames[1].data[4], HUBNCP_NODE_NETWORK_UP);
+    /* A later failed start takes it down. */
+    HUBNCP_vObserveStackStart((uint8)ZPS_APL_APS_E_ILLEGAL_REQUEST);
+    cmd(E_SL_MSG_HUB_NET_STATE_REQ, r, 3);
+    CHECK_EQ(g_frames[1].data[4], HUBNCP_NODE_NETWORK_DOWN);
+
+    /* A factory-new coordinator's INIT_SUCCESS changes nothing. */
+    reset_fakes();
+    {
+        ZPS_tsAfEvent ev; memset(&ev, 0, sizeof ev);
+        ev.eType = ZPS_EVENT_NWK_FAILED_TO_START;
+        HUBNCP_vObserveStackEvent(&ev);
+    }
+    HUBNCP_vObserveBdbInit();
+    cmd(E_SL_MSG_HUB_NET_STATE_REQ, r, 3);
+    CHECK_EQ(g_frames[1].data[4], HUBNCP_NODE_NO_NETWORK);
+    sZllState.eNodeState = E_RUNNING;
+    cmd(E_SL_MSG_HUB_NET_STATE_REQ, r, 3);
+    CHECK_EQ(g_frames[1].data[4], HUBNCP_NODE_NETWORK_DOWN);
+}
+
+/* The 0x8024 start report: a failure is sent without latching, so a later
+ * success of the same boot is still reported; after a success only status
+ * 4 is. */
+static void test_start_report(void)
+{
+    g_test = "start_report";
+    CHECK_EQ(HUBNCP_eStartReport(0xC4), HUBNCP_START_REPORT_FAILURE);
+    CHECK_EQ(HUBNCP_eStartReport(0xC4), HUBNCP_START_REPORT_FAILURE);
+    CHECK_EQ(HUBNCP_eStartReport(4), HUBNCP_START_REPORT_SEND);
+    CHECK_EQ(HUBNCP_eStartReport(1), HUBNCP_START_REPORT_SEND);
+    CHECK_EQ(HUBNCP_eStartReport(1), HUBNCP_START_REPORT_DROP);
+    CHECK_EQ(HUBNCP_eStartReport(0), HUBNCP_START_REPORT_DROP);
+    CHECK_EQ(HUBNCP_eStartReport(0xC4), HUBNCP_START_REPORT_DROP);
+    CHECK_EQ(HUBNCP_eStartReport(4), HUBNCP_START_REPORT_SEND);
+}
+
+/* Flash TCLK slots whose credential is gone are neither counted nor listed. */
+static void test_flash_slots_without_keys(void)
+{
+    uint8 r[5] = {1, 0, 9, HUBNCP_TABLE_FLASH_TCLK_EUI, 0};
+    uint8 s[3] = {1, 0, 9};
+    uint16 i;
+    g_test = "flash_slots_without_keys";
+    reset_fakes();
+    make_running();
+    for (i = 0; i < 5; i++) { g_flashTclk[i] = IEEE_DEV; g_flashNoKey[i] = TRUE; }
+    g_flashTclk[6] = IEEE_DEV + 6;
+    cmd(E_SL_MSG_HUB_NET_STATE_REQ, s, 3);
+    CHECK_EQ(g_frames[1].data[37], 1);
+    cmd(E_SL_MSG_HUB_TABLE_PAGE_REQ, r, 5);
+    CHECK_EQ(g_frames[1].data[8], 1);
+    CHECK_EQ(g_frames[1].data[9], 6);
+    CHECK_EQ(be64(&g_frames[1].data[12]), IEEE_DEV + 6);
+}
+
 static void test_table_page(void)
 {
     uint8 r[5] = {1, 0, 1, HUBNCP_TABLE_ADDRESS_MAP, 0};
@@ -1158,6 +1257,9 @@ int main(void)
     test_net_state();
     test_read_record_exact();
     test_persisted_state();
+    test_resumed_network();
+    test_start_report();
+    test_flash_slots_without_keys();
     test_table_page();
     test_link_key();
     test_passthrough();

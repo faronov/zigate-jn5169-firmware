@@ -101,6 +101,14 @@ Not provided:
      `0x8D30` bytes 57–60 ([HUB_NCP_ABI.md](HUB_NCP_ABI.md)), in every
      build, `LEGACY` included.
 
+The limits are set before the stack starts (`vAHI_ModuleConfigure` or
+`vAppApiSetComplianceLimits`, as in NXP's examples). The stack's start
+(`ZPS_eAplAfInit`, a network start) resets the MAC and PHY, so after every
+network start, a resumed one at boot included, the main loop applies the
+persisted `0x0806` value (never above the limit), then reads the PHY's TX
+power back and brings it down to the limit of the operating channel if
+anything left it higher.
+
 The variant adds no RAM: everything is a compile-time constant. A `LEGACY`
 build is byte-identical to the stock image.
 

@@ -57,8 +57,12 @@
  * nonce XOR transaction_id XOR OCBEXP_CONFIRM_MAGIC. */
 #define OCBEXP_CONFIRM_MAGIC               (0x4F434221UL) /* "OCB!" */
 #define OCBEXP_UNLOCK_SECONDS              (30U)
-#define OCBEXP_TICK_HZ                     (16000000UL)
-#define OCBEXP_UNLOCK_TICKS                (OCBEXP_TICK_HZ * OCBEXP_UNLOCK_SECONDS)
+/* The window is counted in the application's 100 ms ZCL tick
+ * (OCBEXP_vTick100ms). The tick timer cannot measure it: ZTIMER runs it in
+ * restart mode with a 1 ms period, so u32AHI_TickTimerRead() differences
+ * across a period are meaningless. */
+#define OCBEXP_TICKS_PER_SECOND            (10U)
+#define OCBEXP_UNLOCK_TICKS                (OCBEXP_TICKS_PER_SECOND * OCBEXP_UNLOCK_SECONDS)
 
 #define OCBEXP_AVAIL_NWK_KEY               (1UL << 0)
 #define OCBEXP_AVAIL_NWK_OUT_COUNTER       (1UL << 1)
@@ -94,6 +98,8 @@ PUBLIC void OCBEXP_vHandleAbort(uint16 u16Len, const uint8 *pu8Rx);
 /* For the hub NCP restore commands (hub_ncp.c): the same 30-second unlock,
  * bound to the CHALLENGE transaction ID. */
 PUBLIC bool_t OCBEXP_bIsUnlocked(uint32 u32Transaction);
+/* The application's 100 ms tick: counts the challenge/unlock window down. */
+PUBLIC void OCBEXP_vTick100ms(void);
 PUBLIC void OCBEXP_vLock(void);
 
 #endif

@@ -64,7 +64,8 @@ extern PUBLIC bool_t zps_bGetFlashCredential(uint64 u64IeeeAddr,
 PRIVATE uint8 s_au8ExpTx[OCBEXP_TX_MAX];
 PRIVATE uint32 s_u32Challenge;
 PRIVATE uint32 s_u32UnlockTransaction;
-PRIVATE uint32 s_u32UnlockStarted;
+/* 100 ms ticks left of the challenge's or the unlock's window (0: none). */
+PRIVATE uint16 s_u16WindowTicks;
 PRIVATE bool_t s_bUnlocked;
 
 PRIVATE void vExpWipe(void *pvData, uint16 u16Length)
@@ -124,18 +125,16 @@ PRIVATE void vExpLock(void)
     s_bUnlocked = FALSE;
     s_u32Challenge = 0U;
     s_u32UnlockTransaction = 0U;
-    s_u32UnlockStarted = 0U;
+    s_u16WindowTicks = 0U;
 }
 
 PRIVATE bool_t bExpUnlocked(uint32 u32Transaction)
 {
-    uint32 u32Elapsed;
     if (!s_bUnlocked || s_u32UnlockTransaction != u32Transaction)
     {
         return FALSE;
     }
-    u32Elapsed = u32AHI_TickTimerRead() - s_u32UnlockStarted;
-    if (u32Elapsed > OCBEXP_UNLOCK_TICKS)
+    if (s_u16WindowTicks == 0U)
     {
         vExpLock();
         return FALSE;
@@ -143,17 +142,22 @@ PRIVATE bool_t bExpUnlocked(uint32 u32Transaction)
     return TRUE;
 }
 
+PUBLIC void OCBEXP_vTick100ms(void)
+{
+    if (s_u16WindowTicks != 0U)
+    {
+        s_u16WindowTicks--;
+    }
+}
+
 PRIVATE uint8 u8ExpRemainingSeconds(uint32 u32Transaction)
 {
-    uint32 u32Elapsed;
-    uint32 u32Remaining;
     if (!bExpUnlocked(u32Transaction))
     {
         return 0U;
     }
-    u32Elapsed = u32AHI_TickTimerRead() - s_u32UnlockStarted;
-    u32Remaining = OCBEXP_UNLOCK_TICKS - u32Elapsed;
-    return (uint8)((u32Remaining + OCBEXP_TICK_HZ - 1U) / OCBEXP_TICK_HZ);
+    return (uint8)((s_u16WindowTicks + OCBEXP_TICKS_PER_SECOND - 1U) /
+                   OCBEXP_TICKS_PER_SECOND);
 }
 
 PRIVATE bool_t bExpLayoutValid(ZPS_tsNwkNib *psNib, ZPS_tsAplAib *psAib)
@@ -189,7 +193,7 @@ PUBLIC void OCBEXP_vHandleChallenge(uint16 u16Len, const uint8 *pu8Rx)
     {
         s_u32Challenge = RND_u32GetRand(1U, 0xFFFFFFFFUL);
         s_u32UnlockTransaction = u32Transaction;
-        s_u32UnlockStarted = u32AHI_TickTimerRead();
+        s_u16WindowTicks = OCBEXP_UNLOCK_TICKS;
     }
     u8Length = u8ExpPrefix(u32Transaction, u8Status);
     ZNC_BUF_U32_UPD(&s_au8ExpTx[u8Length], s_u32Challenge, u8Length);
@@ -204,7 +208,6 @@ PUBLIC void OCBEXP_vHandleUnlock(uint16 u16Len, const uint8 *pu8Rx)
     uint32 u32Transaction;
     uint32 u32Nonce;
     uint32 u32Confirmation;
-    uint32 u32Elapsed;
     uint8 u8Length;
     uint8 u8Status = OCBEXP_STATUS_LOCKED;
     if (!bExpParse(E_SL_MSG_OCBEXP_UNLOCK_REQ, u16Len, OCBEXP_UNLOCK_REQ_LEN,
@@ -220,15 +223,14 @@ PUBLIC void OCBEXP_vHandleUnlock(uint16 u16Len, const uint8 *pu8Rx)
     {
         u32Nonce = ZNC_RTN_U32(pu8Rx, 6);
         u32Confirmation = ZNC_RTN_U32(pu8Rx, 10);
-        u32Elapsed = u32AHI_TickTimerRead() - s_u32UnlockStarted;
         if (u32Transaction == s_u32UnlockTransaction &&
             u32Nonce == s_u32Challenge &&
-            u32Elapsed <= OCBEXP_UNLOCK_TICKS &&
+            s_u16WindowTicks != 0U &&
             u32Confirmation ==
                 (u32Nonce ^ u32Transaction ^ OCBEXP_CONFIRM_MAGIC))
         {
             s_bUnlocked = TRUE;
-            s_u32UnlockStarted = u32AHI_TickTimerRead();
+            s_u16WindowTicks = OCBEXP_UNLOCK_TICKS;
             s_u32Challenge = 0U;
             u8Status = OCBEXP_STATUS_OK;
         }

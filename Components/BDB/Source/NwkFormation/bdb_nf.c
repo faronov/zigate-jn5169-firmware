@@ -39,6 +39,10 @@
 #include <string.h>
 #include <stdlib.h>
 #include "zps_apl_af.h"
+#ifdef HUB_NCP
+/* app/Source/ZigbeeNodeControlBridge/hub_ncp.c */
+extern void HUBNCP_vObserveStackStart(uint8 u8Status);
+#endif
 
 /****************************************************************************/
 /***        Macro Definitions                                             ***/
@@ -324,7 +328,14 @@ PUBLIC void BDB_vNfFormCentralizedNwk(void)
 /* TODO: If the user wants to change this, the NCP needs to change */
 #endif
 
+#ifdef HUB_NCP
+    /* BDB_vStart() reports BDB_EVENT_INIT_SUCCESS whatever this returns:
+     * the hub image reports a resumed network up only after a start the
+     * stack accepted. */
+    HUBNCP_vObserveStackStart((uint8)ZPS_eAplZdoStartStack());
+#else
     ZPS_eAplZdoStartStack();
+#endif
 }
 
 /****************************************************************************

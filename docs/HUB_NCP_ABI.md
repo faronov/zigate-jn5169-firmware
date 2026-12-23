@@ -33,11 +33,11 @@ without this source change: its BIN SHA-256 stays
 Two clean pinned-BA2 builds of the hub image produced:
 
 ```
-text=268564 data=2104 bss=30589; linker RAM margin=76 bytes
-BIN size 270676 bytes (ends 24236 bytes below the flash TCLK sector at 0x48000)
-BIN sha256 66edd25a5524528c7488ccee44b580b30d194c2774df8b4d6fef3d4db2d1f747
+text=268752 data=2104 bss=30589; linker RAM margin=76 bytes
+BIN size 270864 bytes (ends 24048 bytes below the flash TCLK sector at 0x48000)
+BIN sha256 0f1ad47bc5ad9456cf55741774f07df31d841c6a1487372d36023757e459fac8
 DIAG capability bitmap 0x00000000001DC60F, DIAG_FW_BUILD_ID=0x011CC53E
-hub capability bitmap 0x00000BFF
+hub capability bitmap 0x00001BFF
 ```
 
 The hub layer adds 6 bytes of state (8 with alignment). Responses go into
@@ -119,9 +119,23 @@ Hub capability bits: 0 ZCL passthrough, 1 ZDO passthrough, 2 HUB_APS_SEND,
 3 broadcast classes, 4 table pages, 5 link keys, 6 restore core, 7 restore
 devices, 8 strict serial length, 9 ready event, 11 persisted-state check
 (node state 3, below; and END completes a serial frame only while one is
-being received: a stray END never runs the previous command again). Bit 10
+being received: a stray END never runs the previous command again), 12 a
+network resumed at boot is reported up (node state 2) without a host's
+`0x0024`, once the stack accepted its start (BDB reports
+`BDB_EVENT_INIT_SUCCESS` whatever `ZPS_eAplZdoStartStack()` returned; a
+refused start leaves it at 1, and a later refused start brings it back to
+1). Bit 10
 is reserved for APS fragmentation, which this image does **not** claim.
 Diagnostic bit 17 (BackupCapable) stays clear.
+
+The start report `0x8024`: the stock image sends one per boot (status 4,
+already on a network, always), so a failed start (`0xC4`, a join failure)
+swallowed a later successful formation of the same boot. This image
+latches only a success (0 joined, 1 formed); a failure is sent without
+saving records or starting the LED and OTA, and a later success is still
+reported. Hosts should not rely on the report alone: HUB_NET_STATE's node
+state is authoritative (the zigbee-rs hub reads it every second while a
+formation is pending).
 
 At boot, before the stack starts, the image checks the application's
 persisted state (PDM record `0x0001`): read status, size, state ranges and
@@ -240,7 +254,7 @@ Request: `version, token:u16`. Response:
 | Offset | Field |
 |---|---|
 | 0 | version, 1 token:u16, 3 status |
-| 4 | node state: 0 no network, 1 stored network not reported up, 2 up (`ZPS_EVENT_NWK_STARTED` seen), 3 persisted state rejected (another firmware's or corrupt; erase first) |
+| 4 | node state: 0 no network, 1 stored network not reported up, 2 up (`ZPS_EVENT_NWK_STARTED` seen, or BDB init resumed the stored network at boot and the stack accepted the start), 3 persisted state rejected (another firmware's or corrupt; erase first) |
 | 5 | device type (0 coordinator) |
 | 6 | IEEE:u64 |
 | 14 | NWK address:u16 |
@@ -258,6 +272,8 @@ Request: `version, token:u16`. Response:
 Request: `version, token:u16, table, start`. Tables: 0 address map
 (NWK ↔ IEEE, 10 entries), 1 MAC table (IEEE of every known device, 36),
 2 flash TCLK IEEEs (devices holding a unique TC link key, 70; no keys).
+A slot is listed and counted only while its key is readable: after a flash
+erase the stack can keep mapping slots to an IEEE whose key is gone.
 Response header: `version, token:u16, status, table, total, start, next,
 count`, then `count` rows of `index:u8, nwk:u16 (0xFFFF n/a), ieee:u64
 (all-FF n/a)`, at most 12 per page. Unused entries are skipped. `next` is

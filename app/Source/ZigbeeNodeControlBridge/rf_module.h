@@ -142,6 +142,11 @@ PUBLIC void RFMODULE_vConfigure(void);
 /* A six-bit MiniMac TX power code within this module's channel 11-25 limit;
  * channel 26 is clamped further by the MiniMac itself. */
 PUBLIC bool_t RFMODULE_bTxPowerAllowed(uint8 u8SixBitCode);
+/* After every network start (the stack's MAC/PHY reset behind it): the TX
+ * power the PHY runs with brought down to this module's limit for the
+ * operating channel, whatever set it (the reset's default, a persisted
+ * value). */
+PUBLIC void RFMODULE_vEnforceTxLimit(void);
 PUBLIC void RFMODULE_vHandleInfo(uint16 u16Len);
 #endif
 

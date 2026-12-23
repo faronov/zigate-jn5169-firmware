@@ -104,6 +104,9 @@
 #ifdef HUB_NCP
 #include "hub_ncp.h"
 #endif
+#ifdef OCB_KEY_EXPORT_RESTORE_EXPERIMENTAL
+#include "ocb_experimental.h"
+#endif
 
 /****************************************************************************/
 /***        Macro Definitions                                             ***/
@@ -711,7 +714,21 @@ PUBLIC void APP_vMainLoop(void)
          * the PIB write outside the stack/BDB callback chain and after the
          * NWK_STARTED-associated MLME start/reset.
          */
+#ifdef RF_MODULE_ID
+        {
+            /* After the stack's start (ZPS_eAplAfInit and a network start
+             * reset the MAC and PHY): never above the module's limit,
+             * whatever the reset left or a persisted value said. */
+            bool_t bTxCheck = APP_bAHITxPowerServiceDue();
+            APP_vAHIServicePersistedTxPower();
+            if (bTxCheck)
+            {
+                RFMODULE_vEnforceTxLimit();
+            }
+        }
+#else
         APP_vAHIServicePersistedTxPower();
+#endif
 #endif
 
         APP_vHandleAppEvents ( );
@@ -1194,6 +1211,9 @@ PRIVATE void APP_cbTimerZclTick (void*    pvParam)
 
     /* Provide 100ms tick to cluster */
     eZCL_Update100mS();
+#ifdef OCB_KEY_EXPORT_RESTORE_EXPERIMENTAL
+    OCBEXP_vTick100ms();
+#endif
 
     /* Provide 1sec tick to cluster - Wrap 1 second  */
     u8Tick100Ms++;

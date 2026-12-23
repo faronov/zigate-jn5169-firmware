@@ -173,6 +173,10 @@
 /* The persisted state is checked at boot (node state 3 when rejected), and
  * END completes a serial frame only while one is being received. */
 #define HUBNCP_CAP_PERSIST_CHECK          (1UL << 11)
+/* A network resumed at boot is reported up (node state 2) once BDB has
+ * restarted it, as one formed or started now: a host need not confirm a
+ * stored network with 0x0024. */
+#define HUBNCP_CAP_RESUMED_NETWORK_UP     (1UL << 12)
 #define HUBNCP_CAP_BITMAP                 ( HUBNCP_CAP_PASSTHROUGH_ZCL    \
                                           | HUBNCP_CAP_PASSTHROUGH_ZDO    \
                                           | HUBNCP_CAP_APS_SEND           \
@@ -183,7 +187,8 @@
                                           | HUBNCP_CAP_RESTORE_DEVICES    \
                                           | HUBNCP_CAP_SERIAL_STRICT_LENGTH \
                                           | HUBNCP_CAP_READY_EVENT        \
-                                          | HUBNCP_CAP_PERSIST_CHECK )
+                                          | HUBNCP_CAP_PERSIST_CHECK      \
+                                          | HUBNCP_CAP_RESUMED_NETWORK_UP )
 
 #define HUBNCP_CHIP_JN5169                (0x5169U)
 #define HUBNCP_SDK_BUILD                  (2395U)
@@ -212,6 +217,29 @@ PUBLIC void HUBNCP_vBoot(void);
 
 /* Observes stack events routed through APP_vBdbCallback (network up/down). */
 PUBLIC void HUBNCP_vObserveStackEvent(const ZPS_tsAfEvent *psStackEvent);
+
+/* BDB's coordinator start (bdb_nf.c): what ZPS_eAplZdoStartStack()
+ * returned. */
+PUBLIC void HUBNCP_vObserveStackStart(uint8 u8Status);
+
+/* What APP_vSendJoinedFormEventToHost() does with a start report (0x8024):
+ * send it in full (a success, or status 4), send it without saving records
+ * or starting LED/OTA (a failure), or drop it. */
+typedef enum
+{
+    HUBNCP_START_REPORT_SEND = 0,
+    HUBNCP_START_REPORT_FAILURE,
+    HUBNCP_START_REPORT_DROP
+} teHubStartReport;
+
+/* The stock image sends one 0x8024 per boot (plus status 4): a failed start
+ * would swallow a later successful formation's report. Here only a success
+ * (0 joined, 1 formed) latches. */
+PUBLIC teHubStartReport HUBNCP_eStartReport(uint8 u8FormJoin);
+
+/* BDB_EVENT_INIT_SUCCESS: a coordinator on a network resumed it from the PDM
+ * (BDB started the stack; ZPS raises no ZPS_EVENT_NWK_STARTED for that). */
+PUBLIC void HUBNCP_vObserveBdbInit(void);
 
 /* Passthrough: TRUE when the indication was sent to the host and its APDU
  * freed; the caller must then not route the event any further. */
