@@ -33,9 +33,9 @@ without this source change: its BIN SHA-256 stays
 Two clean pinned-BA2 builds of the hub image produced:
 
 ```
-text=268712 data=2104 bss=30589; linker RAM margin=76 bytes
-BIN size 270824 bytes (ends 24088 bytes below the flash TCLK sector at 0x48000)
-BIN sha256 6f18755f6d27d1ece5ed1f0eef9d8bf4a26da167f32e3fd775902c3bc70e47eb
+text=268752 data=2104 bss=30589; linker RAM margin=76 bytes
+BIN size 270864 bytes (ends 24048 bytes below the flash TCLK sector at 0x48000)
+BIN sha256 0f1ad47bc5ad9456cf55741774f07df31d841c6a1487372d36023757e459fac8
 DIAG capability bitmap 0x00000000001DC60F, DIAG_FW_BUILD_ID=0x011CC53E
 hub capability bitmap 0x00001BFF
 ```
