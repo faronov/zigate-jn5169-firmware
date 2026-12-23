@@ -124,8 +124,8 @@ variant and uploads the hub images of `ZHWG11LM_SKY66112` and
 `JN5169_M00_ETSI` fits a JN5169 module without PA/LNA in the EU, such as
 the module of a Xiaomi plug: +8 dBm, CCA threshold 48, FEM off. A clean
 pinned-BA2 build of it (hub image, on the hardware-run fixes):
-BIN 271228 B, sha256
-`94c6707e51a2ab9a5607dac683afbde9f79685d6d3cdf5108bb066987997504a`, linker
+BIN 271272 B, sha256
+`bef68eaec3e3de87d440a066d85400dd37c7514db28b05c7398e5feb6bb844f3`, linker
 RAM margin 76 B.
 
 ## Regulatory notes
