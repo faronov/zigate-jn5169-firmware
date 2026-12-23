@@ -118,9 +118,18 @@ FEM включать только там, где FEM есть. Поэтому м
 ```sh
 RF_MODULE=JN5169_M06_FCC sh scripts/build.sh all
 HUB_NCP=1 RF_MODULE=ZHWG11LM_SKY66112 sh scripts/build.sh all
+HUB_NCP=1 RF_MODULE=JN5169_M00_ETSI sh scripts/build.sh all
 ```
 
-Неизвестные значения и чипы, отличные от JN5169, Makefile отвергает.
+Неизвестные значения и чипы, отличные от JN5169, Makefile отвергает. CI
+собирает все варианты и выкладывает образы хаба `ZHWG11LM_SKY66112` и
+`JN5169_M00_ETSI` (артефакт `zigate-jn5169-gp-proxy-hub-ncp-<вариант>-<sha>`).
+`JN5169_M00_ETSI` подходит модулю JN5169 без PA/LNA в ЕС, например модулю
+розетки Xiaomi: +8 дБм, порог CCA 48, FEM выключен. Чистая сборка
+закреплённым BA2 (образ хаба, с исправлениями по итогам прогона на
+железе): BIN 271272 байт, sha256
+`bef68eaec3e3de87d440a066d85400dd37c7514db28b05c7398e5feb6bb844f3`, запас RAM
+по линкеру 76 байт.
 
 ## Регуляторные замечания
 

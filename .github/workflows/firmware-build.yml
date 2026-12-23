@@ -142,7 +142,8 @@ jobs:
   build-variants:
     # RF module variants (docs/RF_MODULE_VARIANTS.md): every variant builds
     # and passes the source/ABI invariants against its own image. Hashes are
-    # printed, not pinned; the qualified LEGACY image is pinned above.
+    # printed, not pinned; the qualified LEGACY image is pinned above. The
+    # hub images of the variants are uploaded for flashing.
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -157,6 +158,7 @@ jobs:
           - { rf_module: EBYTE_E75_FCC, hub_ncp: "0" }
           - { rf_module: ZHWG11LM_SKY66112, hub_ncp: "0" }
           - { rf_module: ZHWG11LM_SKY66112, hub_ncp: "1" }
+          - { rf_module: JN5169_M00_ETSI, hub_ncp: "1" }
     steps:
       - uses: actions/checkout@v5
 
@@ -196,3 +198,15 @@ jobs:
         run: |
           sha256sum "$FIRMWARE_BASENAME.bin"
           "$RUNNER_TEMP/ba2-toolchain/ba-elf-ba2/bin/ba-elf-size" "$FIRMWARE_BASENAME.elf"
+
+      - name: Upload variant hub firmware artifacts
+        if: matrix.hub_ncp == '1'
+        uses: actions/upload-artifact@v4
+        with:
+          name: zigate-jn5169-gp-proxy-hub-ncp-${{ matrix.rf_module }}-${{ github.sha }}
+          path: |
+            app/Build/ZigbeeNodeControlBridge/${{ env.FIRMWARE_BASENAME }}.bin
+            app/Build/ZigbeeNodeControlBridge/${{ env.FIRMWARE_BASENAME }}.elf
+            app/Build/ZigbeeNodeControlBridge/${{ env.FIRMWARE_BASENAME }}.map
+          if-no-files-found: error
+          retention-days: 14
