@@ -4253,6 +4253,14 @@ PUBLIC void APP_vSendJoinedFormEventToHost ( uint8    u8FormJoin,
     uint64           u64IeeeAddr;
     uint8            *pu8BufferCpy =  pu8Buffer;
     uint8            u8Length = 0;
+#ifdef HUB_NCP
+    teHubStartReport eReport = HUBNCP_eStartReport ( u8FormJoin );
+
+    if (eReport == HUBNCP_START_REPORT_DROP)
+    {
+        return;
+    }
+#else
     static bool_t    bReportSent   =  FALSE;
 
     if (bReportSent && u8FormJoin != 4)
@@ -4261,6 +4269,7 @@ PUBLIC void APP_vSendJoinedFormEventToHost ( uint8    u8FormJoin,
     }
 
     bReportSent =  TRUE;
+#endif
 
     u16NwkAddr  =  ZPS_u16NwkNibGetNwkAddr ( ZPS_pvAplZdoGetNwkHandle ( ) );
     u64IeeeAddr =  ZPS_u64NwkNibGetExtAddr ( ZPS_pvAplZdoGetNwkHandle ( ) );
@@ -4272,6 +4281,17 @@ PUBLIC void APP_vSendJoinedFormEventToHost ( uint8    u8FormJoin,
     ZNC_BUF_U16_UPD ( &pu8BufferCpy [ u8Length],    u16NwkAddr,           u8Length );
     ZNC_BUF_U64_UPD ( &pu8BufferCpy [ u8Length],    u64IeeeAddr,          u8Length );
     ZNC_BUF_U8_UPD  ( &pu8BufferCpy [ u8Length],    (uint8)u32Channel,    u8Length );
+#ifdef HUB_NCP
+    if (eReport == HUBNCP_START_REPORT_FAILURE)
+    {
+        /* Reported only: no records saved, LED and OTA wait for a success. */
+        vSL_WriteMessage ( E_SL_MSG_NETWORK_JOINED_FORMED,
+                           ( sizeof(uint8) + sizeof(uint16) + sizeof(uint64) + sizeof(uint8) ),
+                           pu8Buffer,
+                           0 );
+        return;
+    }
+#endif
     ZPS_vSaveAllZpsRecords();
     APP_vSaveAllRecords();
     vSL_WriteMessage ( E_SL_MSG_NETWORK_JOINED_FORMED,

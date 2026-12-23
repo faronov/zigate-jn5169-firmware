@@ -222,6 +222,21 @@ PUBLIC void HUBNCP_vObserveStackEvent(const ZPS_tsAfEvent *psStackEvent);
  * returned. */
 PUBLIC void HUBNCP_vObserveStackStart(uint8 u8Status);
 
+/* What APP_vSendJoinedFormEventToHost() does with a start report (0x8024):
+ * send it in full (a success, or status 4), send it without saving records
+ * or starting LED/OTA (a failure), or drop it. */
+typedef enum
+{
+    HUBNCP_START_REPORT_SEND = 0,
+    HUBNCP_START_REPORT_FAILURE,
+    HUBNCP_START_REPORT_DROP
+} teHubStartReport;
+
+/* The stock image sends one 0x8024 per boot (plus status 4): a failed start
+ * would swallow a later successful formation's report. Here only a success
+ * (0 joined, 1 formed) latches. */
+PUBLIC teHubStartReport HUBNCP_eStartReport(uint8 u8FormJoin);
+
 /* BDB_EVENT_INIT_SUCCESS: a coordinator on a network resumed it from the PDM
  * (BDB started the stack; ZPS raises no ZPS_EVENT_NWK_STARTED for that). */
 PUBLIC void HUBNCP_vObserveBdbInit(void);

@@ -827,6 +827,22 @@ static void test_resumed_network(void)
     CHECK_EQ(g_frames[1].data[4], HUBNCP_NODE_NETWORK_DOWN);
 }
 
+/* The 0x8024 start report: a failure is sent without latching, so a later
+ * success of the same boot is still reported; after a success only status
+ * 4 is. */
+static void test_start_report(void)
+{
+    g_test = "start_report";
+    CHECK_EQ(HUBNCP_eStartReport(0xC4), HUBNCP_START_REPORT_FAILURE);
+    CHECK_EQ(HUBNCP_eStartReport(0xC4), HUBNCP_START_REPORT_FAILURE);
+    CHECK_EQ(HUBNCP_eStartReport(4), HUBNCP_START_REPORT_SEND);
+    CHECK_EQ(HUBNCP_eStartReport(1), HUBNCP_START_REPORT_SEND);
+    CHECK_EQ(HUBNCP_eStartReport(1), HUBNCP_START_REPORT_DROP);
+    CHECK_EQ(HUBNCP_eStartReport(0), HUBNCP_START_REPORT_DROP);
+    CHECK_EQ(HUBNCP_eStartReport(0xC4), HUBNCP_START_REPORT_DROP);
+    CHECK_EQ(HUBNCP_eStartReport(4), HUBNCP_START_REPORT_SEND);
+}
+
 /* Flash TCLK slots whose credential is gone are neither counted nor listed. */
 static void test_flash_slots_without_keys(void)
 {
@@ -1242,6 +1258,7 @@ int main(void)
     test_read_record_exact();
     test_persisted_state();
     test_resumed_network();
+    test_start_report();
     test_flash_slots_without_keys();
     test_table_page();
     test_link_key();

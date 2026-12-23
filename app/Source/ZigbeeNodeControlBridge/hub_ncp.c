@@ -90,6 +90,8 @@ PRIVATE bool_t s_bNwkUp;
  * success (HUBNCP_vObserveStackStart). */
 PRIVATE bool_t s_bStartOk;
 PRIVATE uint32 s_u32BootNonce;
+/* A successful start (0x8024 status 0 or 1) was reported in this boot. */
+PRIVATE bool_t s_bStartReported;
 /* Why the persisted state was rejected at boot (0: it was not). */
 PRIVATE uint8  s_u8PersistReject;
 
@@ -310,6 +312,26 @@ PUBLIC void HUBNCP_vBoot(void)
     ZNC_BUF_U8_UPD  (&au8Tx[u8Length], CUSTOMDIAG_u8BootResetReason(),   u8Length);
     ZNC_BUF_U8_UPD  (&au8Tx[u8Length], u8HubNodeState(),                 u8Length);
     vSL_WriteMessage(E_SL_MSG_HUB_READY, u8Length, au8Tx, 0);
+}
+
+PUBLIC teHubStartReport HUBNCP_eStartReport(uint8 u8FormJoin)
+{
+    if (u8FormJoin == (uint8)BDB_E_ERROR_NODE_IS_ON_A_NWK)
+    {
+        return HUBNCP_START_REPORT_SEND;
+    }
+    if (s_bStartReported)
+    {
+        return HUBNCP_START_REPORT_DROP;
+    }
+    /* Only a success latches: a failure must not swallow a later
+     * formation of the same boot. */
+    if (u8FormJoin != 0U && u8FormJoin != 1U)
+    {
+        return HUBNCP_START_REPORT_FAILURE;
+    }
+    s_bStartReported = TRUE;
+    return HUBNCP_START_REPORT_SEND;
 }
 
 PUBLIC void HUBNCP_vObserveStackStart(uint8 u8Status)

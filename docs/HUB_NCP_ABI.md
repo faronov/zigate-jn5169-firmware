@@ -128,6 +128,15 @@ refused start leaves it at 1, and a later refused start brings it back to
 is reserved for APS fragmentation, which this image does **not** claim.
 Diagnostic bit 17 (BackupCapable) stays clear.
 
+The start report `0x8024`: the stock image sends one per boot (status 4,
+already on a network, always), so a failed start (`0xC4`, a join failure)
+swallowed a later successful formation of the same boot. This image
+latches only a success (0 joined, 1 formed); a failure is sent without
+saving records or starting the LED and OTA, and a later success is still
+reported. Hosts should not rely on the report alone: HUB_NET_STATE's node
+state is authoritative (the zigbee-rs hub reads it every second while a
+formation is pending).
+
 At boot, before the stack starts, the image checks the application's
 persisted state (PDM record `0x0001`): read status, size, state ranges and
 the coordinator role of a running node. Another firmware's record (a
