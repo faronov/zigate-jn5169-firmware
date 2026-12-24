@@ -252,6 +252,10 @@ static int g_realReads;
 PUBLIC PDM_teStatus __real_PDM_eReadDataFromRecord(uint16 id, void *p, uint16 n, uint16 *read)
 { g_realReads++; return PDM_eReadDataFromRecord(id, p, n, read); }
 PUBLIC PDM_teStatus __wrap_PDM_eReadDataFromRecord(uint16 id, void *p, uint16 n, uint16 *read);
+static int g_realSaves;
+PUBLIC PDM_teStatus __real_PDM_eSaveRecordData(uint16 id, void *p, uint16 n)
+{ g_realSaves++; return PDM_eSaveRecordData(id, p, n); }
+PUBLIC PDM_teStatus __wrap_PDM_eSaveRecordData(uint16 id, void *p, uint16 n);
 
 PUBLIC PDUM_thAPduInstance PDUM_hAPduAllocateAPduInstance(PDUM_thAPdu h)
 {
@@ -775,6 +779,17 @@ static void test_persisted_state(void)
     CHECK_EQ(g_frames[1].data[4], HUBNCP_NODE_PERSIST_REJECTED);
     HUBNCP_vBoot();
     CHECK_EQ(g_frames[g_nframes - 1].data[8], HUBNCP_NODE_PERSIST_REJECTED);
+    /* Until then the stack's records stay as they are (the boot's save of
+     * all of them, the factory-new NIB); the application's are saved. */
+    {
+        uint8 rec[8] = {0};
+        g_realSaves = 0;
+        CHECK_EQ(__wrap_PDM_eSaveRecordData(0xF100, rec, sizeof rec), PDM_E_STATUS_NOT_SAVED);
+        CHECK_EQ(__wrap_PDM_eSaveRecordData(0xF005, rec, sizeof rec), PDM_E_STATUS_NOT_SAVED);
+        CHECK_EQ(g_realSaves, 0);
+        CHECK_EQ(__wrap_PDM_eSaveRecordData(PDM_ID_APP_TX_POWER, rec, 1), PDM_E_STATUS_OK);
+        CHECK_EQ(g_realSaves, 1);
+    }
     {
         ZPS_tsAfEvent ev; memset(&ev, 0, sizeof ev);
         ev.eType = ZPS_EVENT_NWK_STARTED;
@@ -782,6 +797,12 @@ static void test_persisted_state(void)
     }
     cmd(E_SL_MSG_HUB_NET_STATE_REQ, r, 3);
     CHECK(g_frames[1].data[4] != HUBNCP_NODE_PERSIST_REJECTED);
+    /* The network the host started is saved. */
+    {
+        uint8 rec[8] = {0};
+        CHECK_EQ(__wrap_PDM_eSaveRecordData(0xF100, rec, sizeof rec), PDM_E_STATUS_OK);
+        CHECK_EQ(g_realSaves, 2);
+    }
     /* Back to a clean state for the other tests. */
     CHECK_EQ(HUBNCP_u8CheckPersistedState(PDM_E_STATUS_INVLD_PARAM, 0, &st), HUBNCP_PERSIST_OK);
     {
@@ -1295,13 +1316,17 @@ static void test_stack_records(void)
     uint8 r[3] = {1, 0, 9};
     g_test = "stack_records";
     reset_fakes();
-    /* This image's own record, at the length its stack reads: read. */
+    /* This image's own record, at the length its stack reads: read, and
+     * saved back. */
     g_pdmRecId = 0xF101; g_pdmRecLen = 120; memset(g_pdmRec, 0x5A, sizeof g_pdmRec);
     g_realReads = 0;
+    g_realSaves = 0;
     CHECK_EQ(__wrap_PDM_eReadDataFromRecord(0xF101, buf, 120, &n), PDM_E_STATUS_OK);
     CHECK_EQ(g_realReads, 1);
     CHECK_EQ(n, 120);
     CHECK(!HUBNCP_bStackRecordsRejected());
+    CHECK_EQ(__wrap_PDM_eSaveRecordData(0xF101, buf, 120), PDM_E_STATUS_OK);
+    CHECK_EQ(g_realSaves, 1);
     /* No record: the read goes on (the library answers it). */
     CHECK_EQ(__wrap_PDM_eReadDataFromRecord(0xF105, buf, 32, &n), PDM_E_STATUS_INVLD_PARAM);
     CHECK_EQ(g_realReads, 2);
@@ -1321,6 +1346,14 @@ static void test_stack_records(void)
     g_pdmRecId = PDM_ID_APP_TX_POWER; g_pdmRecLen = 5;
     CHECK_EQ(__wrap_PDM_eReadDataFromRecord(PDM_ID_APP_TX_POWER, buf, 5, &n), PDM_E_STATUS_OK);
     CHECK_EQ(g_realReads, 3);
+    /* From the refusal on (inside zps_eAplAfInit, before its save of all
+     * records) no stack record is written; application records are. */
+    CHECK_EQ(__wrap_PDM_eSaveRecordData(0xF101, buf, 120), PDM_E_STATUS_NOT_SAVED);
+    CHECK_EQ(__wrap_PDM_eSaveRecordData(0xF100, buf, 24), PDM_E_STATUS_NOT_SAVED);
+    CHECK_EQ(__wrap_PDM_eSaveRecordData(0xF000, buf, 8), PDM_E_STATUS_NOT_SAVED);
+    CHECK_EQ(g_realSaves, 1);
+    CHECK_EQ(__wrap_PDM_eSaveRecordData(PDM_ID_APP_TX_POWER, buf, 1), PDM_E_STATUS_OK);
+    CHECK_EQ(g_realSaves, 2);
     /* Node state 3 until an erase; a network start does not clear it. */
     CHECK(HUBNCP_bStackRecordsRejected());
     cmd(E_SL_MSG_HUB_NET_STATE_REQ, r, 3);
@@ -1332,6 +1365,8 @@ static void test_stack_records(void)
     }
     cmd(E_SL_MSG_HUB_NET_STATE_REQ, r, 3);
     CHECK_EQ(g_frames[1].data[4], HUBNCP_NODE_PERSIST_REJECTED);
+    CHECK_EQ(__wrap_PDM_eSaveRecordData(0xF100, buf, 24), PDM_E_STATUS_NOT_SAVED);
+    CHECK_EQ(g_realSaves, 2);
     HUBNCP_vBoot();
     CHECK_EQ(g_frames[g_nframes - 1].data[8], HUBNCP_NODE_PERSIST_REJECTED);
     cmd(E_SL_MSG_HUB_INFO_REQ, (const uint8 *)"\x01\x00\x00\x01\x00", 5);

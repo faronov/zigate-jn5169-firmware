@@ -400,8 +400,10 @@ include $(SDK_BASE_DIR)/Components/BDB/Build/config.mk
 # prevents their LDFLAGS += search paths from taking effect.
 override LDFLAGS += -Wl,--wrap=zps_psFindKeyDescr
 ifeq ($(HUB_NCP),1)
-# hub_ncp.c: the stack's own records are read only at their own length.
+# hub_ncp.c: the stack's own records are read only at their own length,
+# and not written while the persisted state is rejected.
 override LDFLAGS += -Wl,--wrap=PDM_eReadDataFromRecord
+override LDFLAGS += -Wl,--wrap=PDM_eSaveRecordData
 endif
 
 ###############################################################################

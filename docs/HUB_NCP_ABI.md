@@ -33,9 +33,9 @@ without this source change: its BIN SHA-256 stays
 Two clean pinned-BA2 builds of the hub image produced:
 
 ```
-text=269084 data=2104 bss=30589; linker RAM margin=76 bytes
-BIN size 271196 bytes (ends 23716 bytes below the flash TCLK sector at 0x48000)
-BIN sha256 b2fc45cf7aba5ad0a89bd662e5ba8dc4df5a9d4728ee39ecca6f500c15975e5a
+text=269120 data=2104 bss=30589; linker RAM margin=76 bytes
+BIN size 271232 bytes (ends 23680 bytes below the flash TCLK sector at 0x48000)
+BIN sha256 19d339e78aa438440b0a9f7a5ef06c0bc318d3e18dd774458e6a12b926c91eb9
 DIAG capability bitmap 0x00000000001DC60F, DIAG_FW_BUILD_ID=0x011CC53E
 hub capability bitmap 0x00003BFF
 ```
@@ -161,9 +161,21 @@ sizes or SDK layout: OpenLumi's standard `COORDINATOR` image, OPDM builds)
 is not read, nor any stack record after it, so nothing is copied into a
 smaller table and the stack never runs from a mix: the node runs factory
 new, reports node state 3, and refuses a start (`0x0024`, status 1) and a
-restore until the host erases the persistent data (`0x0012`). The records
-stay as they were (the previous firmware can still read them). An
+restore until the host erases the persistent data (`0x0012`). An
 application record of another size is not read either (above).
+
+While the persisted state is rejected (node state 3, for either reason),
+no stack record is written either: every PDM save goes through a hold
+(`-Wl,--wrap=PDM_eSaveRecordData`, `hub_ncp.c`). Without it the stack would
+overwrite the rejected records at the same boot: `zps_eAplAfInit()` saves
+all its records back from RAM at every boot, and the factory-new start
+sets the NIB's channel and PAN, which saves the NIB. After a rejected stack
+record the hold lasts until the erase (`0x0012`, a reset follows); after a
+rejected application record, until a network the host starts
+(`ZPS_EVENT_NWK_STARTED`, after which all records are saved). Application
+records are saved as before, and the stack's outgoing frame counter
+(a PDM bitmap) may still move forward, as at any boot. So the previous
+firmware can still read its records after this image refused them.
 
 ## 0x0D31 / 0x8D31 HUB_SET_MODE
 

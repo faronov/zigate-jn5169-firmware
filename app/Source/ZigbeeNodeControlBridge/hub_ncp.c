@@ -297,6 +297,33 @@ PUBLIC PDM_teStatus __wrap_PDM_eReadDataFromRecord(uint16 u16IdValue,
                                           pu16DataBytesRead);
 }
 
+/* Every PDM save goes through here (-Wl,--wrap=PDM_eSaveRecordData). Every
+ * boot, zps_eAplAfInit() saves all the stack's records back from RAM, and
+ * the factory-new start sets the NIB's channel and PAN, which saves it too:
+ * after a refused read that would write this build's defaults over another
+ * firmware's network. While the persisted state is rejected (node state 3)
+ * no stack record is written: not before an erase (0x0012) after a refused
+ * stack record, not before a network starts (ZPS_EVENT_NWK_STARTED, then
+ * the full save of APP_vSendJoinedFormEventToHost) after a refused
+ * application record. Application records are saved as before. */
+PUBLIC PDM_teStatus __real_PDM_eSaveRecordData(uint16 u16IdValue,
+                                               void *pvDataBuffer,
+                                               uint16 u16Datalength);
+PUBLIC PDM_teStatus __wrap_PDM_eSaveRecordData(uint16 u16IdValue,
+                                               void *pvDataBuffer,
+                                               uint16 u16Datalength)
+{
+    if (u16IdValue >= HUBNCP_STACK_RECORD_FIRST &&
+        u16IdValue <= HUBNCP_STACK_RECORD_LAST &&
+        (s_u16StackRecordRejected != 0U ||
+         s_u8PersistReject != HUBNCP_PERSIST_OK))
+    {
+        return PDM_E_STATUS_NOT_SAVED;
+    }
+    return __real_PDM_eSaveRecordData(u16IdValue, pvDataBuffer,
+                                      u16Datalength);
+}
+
 PUBLIC bool_t HUBNCP_bStackRecordsRejected(void)
 {
     if (s_u16StackRecordRejected == 0U)
