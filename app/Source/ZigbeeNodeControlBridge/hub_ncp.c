@@ -94,6 +94,8 @@ PRIVATE uint32 s_u32BootNonce;
 PRIVATE bool_t s_bStartReported;
 /* Why the persisted state was rejected at boot (0: it was not). */
 PRIVATE uint8  s_u8PersistReject;
+/* The first stack record whose read was refused at its length (0: none). */
+PRIVATE uint16 s_u16StackRecordRejected;
 
 /****************************************************************************/
 /***        Helpers                                                       ***/
@@ -253,6 +255,83 @@ PUBLIC PDM_teStatus HUBNCP_eReadRecordExact(uint16 u16Id,
     return PDM_eReadDataFromRecord(u16Id, pvBuffer, u16Size, pu16Stored);
 }
 
+/* Every PDM read goes through here (-Wl,--wrap=PDM_eReadDataFromRecord):
+ * the stack loads its own records (vLoadNwkRecord, vLoadAplRecord,
+ * ZPS_vTcInitFlash) at the lengths of its tables in this build, and
+ * PDM_eReadDataFromRecord copies the stored length whatever the buffer's
+ * (HUBNCP_eReadRecordExact). Another firmware's tables (other sizes, another
+ * SDK's layout) would overrun them or be half read: such a record is not
+ * read, nor is any stack record after it, so the stack starts factory new
+ * rather than from a mix. Application records are read as before. */
+PUBLIC PDM_teStatus __real_PDM_eReadDataFromRecord(uint16 u16IdValue,
+                                                   void *pvDataBuffer,
+                                                   uint16 u16DataBufferLength,
+                                                   uint16 *pu16DataBytesRead);
+PUBLIC PDM_teStatus __wrap_PDM_eReadDataFromRecord(uint16 u16IdValue,
+                                                   void *pvDataBuffer,
+                                                   uint16 u16DataBufferLength,
+                                                   uint16 *pu16DataBytesRead)
+{
+    uint16 u16Stored = 0U;
+
+    if (u16IdValue >= HUBNCP_STACK_RECORD_FIRST &&
+        u16IdValue <= HUBNCP_STACK_RECORD_LAST)
+    {
+        if (s_u16StackRecordRejected == 0U &&
+            PDM_bDoesDataExist(u16IdValue, &u16Stored) &&
+            u16Stored != u16DataBufferLength)
+        {
+            s_u16StackRecordRejected = u16IdValue;
+        }
+        if (s_u16StackRecordRejected != 0U)
+        {
+            if (pu16DataBytesRead != NULL)
+            {
+                *pu16DataBytesRead = 0U;
+            }
+            return PDM_E_STATUS_USER_BUFFER_SIZE;
+        }
+    }
+    return __real_PDM_eReadDataFromRecord(u16IdValue, pvDataBuffer,
+                                          u16DataBufferLength,
+                                          pu16DataBytesRead);
+}
+
+PUBLIC bool_t HUBNCP_bStackRecordsRejected(void)
+{
+    if (s_u16StackRecordRejected == 0U)
+    {
+        return FALSE;
+    }
+    s_u8PersistReject = HUBNCP_PERSIST_STACK_RECORD;
+    return TRUE;
+}
+
+PUBLIC void HUBNCP_vObserveHostCommand(uint16 u16Type)
+{
+    switch (u16Type)
+    {
+        /* zigbee-herdsman (Zigbee2MQTT) starts with 0x0011 (a reset: the
+         * modes are volatile anyway) then 0x0002; zigpy-zigate (ZHA) with
+         * 0x0002, 0x0016, 0x0010, 0x0009, without a reset. The rest are the
+         * stock state queries and the stock data request. 0x0010 is left
+         * out: the zigbee-rs hub sends it to a radio without the hub ABI.
+         * The hub never sends any of these (crates/hub-zigate src/msg.rs),
+         * so they cannot come from the session that turned the modes on. */
+        case E_SL_MSG_SET_RAWMODE:
+        case E_SL_MSG_NETWORK_STATE_REQ:
+        case E_SL_MSG_GET_DISPLAY_ADDRESS_MAP_TABLE:
+        case E_SL_MSG_SET_TIMESERVER:
+        case E_SL_MSG_SET_SECURITY:
+        case E_SL_MSG_SET_DEVICETYPE:
+        case E_SL_MSG_SEND_RAW_APS_DATA_PACKET:
+            s_u8Mode = 0U;
+            break;
+        default:
+            break;
+    }
+}
+
 PUBLIC uint8 HUBNCP_u8CheckPersistedState(PDM_teStatus eStatus,
                                           uint16 u16BytesRead,
                                           const tsZllState *psState)
@@ -365,9 +444,13 @@ PUBLIC void HUBNCP_vObserveStackEvent(const ZPS_tsAfEvent *psStackEvent)
 {
     if (psStackEvent->eType == ZPS_EVENT_NWK_STARTED)
     {
-        /* A network the host formed replaces what was rejected. */
+        /* A network the host formed replaces what was rejected (not the
+         * stack records: no start is accepted before an erase). */
         s_bNwkUp = TRUE;
-        s_u8PersistReject = HUBNCP_PERSIST_OK;
+        if (s_u8PersistReject != HUBNCP_PERSIST_STACK_RECORD)
+        {
+            s_u8PersistReject = HUBNCP_PERSIST_OK;
+        }
     }
     else if (psStackEvent->eType == ZPS_EVENT_NWK_FAILED_TO_START)
     {

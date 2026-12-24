@@ -752,7 +752,12 @@ if [ -z "$GUARD_IF" ] || [ -z "$GUARD_STORE" ] || [ -z "$GUARD_RETURN" ] ||
     echo "APS key-index store is not contained in the NULL-result guard" >&2
     exit 1
 fi
-if [ "$(grep -Ec -- '--wrap([=,]|[[:space:]])' "$MAKEFILE")" -ne 1 ]; then
+# Two interpositions: the APS key-index guard (every image) and, in the
+# HUB_NCP=1 image only, the stack-record length check (hub_ncp.c).
+if [ "$(grep -Ec -- '--wrap([=,]|[[:space:]])' "$MAKEFILE")" -ne 2 ] ||
+        [ "$(grep -Ec -- '--wrap=zps_psFindKeyDescr$' "$MAKEFILE")" -ne 1 ] ||
+        ! grep -B2 -- '--wrap=PDM_eReadDataFromRecord$' "$MAKEFILE" \
+            | grep -Eq '^ifeq \(\$\(HUB_NCP\),1\)$'; then
     echo "unapproved linker interposition is enabled" >&2
     exit 1
 fi
@@ -768,6 +773,22 @@ if [ -f "$ELF" ]; then
     "$BA2_BIN/ba-elf-objdump" -d "$ELF" \
         | grep -A220 '<bDuplicateCheck>:' \
         | grep -q '<__wrap_zps_psFindKeyDescr>'
+    # The hub image's stack loads its records through the length check;
+    # every other image reads them as NXP's library does.
+    if "$BA2_BIN/ba-elf-nm" "$ELF" | grep -q ' T HUBNCP_vBoot$'; then
+        "$BA2_BIN/ba-elf-nm" "$ELF" | grep -q ' T __wrap_PDM_eReadDataFromRecord$'
+        for loader in vLoadNwkRecord vLoadAplRecord ZPS_vTcInitFlash; do
+            "$BA2_BIN/ba-elf-objdump" -d "$ELF" \
+                | awk "/<$loader>:/{p=1} p&&/^\$/{exit} p" \
+                | grep -q '<__wrap_PDM_eReadDataFromRecord>' || {
+                    echo "$loader does not read through the stack-record check" >&2
+                    exit 1
+                }
+        done
+    elif "$BA2_BIN/ba-elf-nm" "$ELF" | grep -q '__wrap_PDM_eReadDataFromRecord'; then
+        echo "a non-hub image interposes PDM reads" >&2
+        exit 1
+    fi
 fi
 
 if grep -Eq '^[[:space:]]*APP_MigratePDM[[:space:]]*\(' "$START"; then

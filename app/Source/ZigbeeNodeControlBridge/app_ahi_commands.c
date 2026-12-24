@@ -36,6 +36,7 @@
 #include "dbg.h"
 #include "app_ahi_commands.h"
 #include "rf_module.h"
+#include "tx_power_code.h"
 #ifdef HUB_NCP
 #include "hub_ncp.h"
 /* A record of another size is not read (it would overrun the buffer). */
@@ -476,6 +477,19 @@ PRIVATE void vAPP_AHISetTxPower(uint16 u16PacketLength, uint8 *pu8LinkRxBuffer, 
     {
         u8TxPower = pu8LinkRxBuffer[ u32BytesRead ];
         u32BytesRead += sizeof(u8TxPower);
+#if defined(HUB_NCP) || defined(RF_MODULE_ID)
+        /*
+         * As the stock image: any byte is taken, here clamped to the
+         * nearest code the radio reads back and the module allows (the
+         * 0x8806 answer carries what was applied). Zigbee2MQTT stops at
+         * start when its transmit_power SET fails.
+         */
+#ifdef RF_MODULE_ID
+        u8TxPower = TXPOWER_u8Clamp(u8TxPower, RFMODULE_TX_MAX);
+#else
+        u8TxPower = TXPOWER_u8Clamp(u8TxPower, TXPOWER_MAX_EXACT_DBM);
+#endif
+#endif
 
         /*
          * rev4 canonical TX-power SET validation.

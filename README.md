@@ -141,8 +141,8 @@ gap analysis against the hub's coordinator contract is in
 
 ```
 HUB_NCP=1 (implies OCB_KEY_EXPORT_RESTORE_EXPERIMENTAL=1)
-BIN sha256 0f1ad47bc5ad9456cf55741774f07df31d841c6a1487372d36023757e459fac8
-text=268752 data=2104 bss=30589; linker RAM margin=76 bytes
+BIN sha256 b2fc45cf7aba5ad0a89bd662e5ba8dc4df5a9d4728ee39ecca6f500c15975e5a
+text=269084 data=2104 bss=30589; linker RAM margin=76 bytes
 ```
 
 ### RF module variants (`RF_MODULE=…`)

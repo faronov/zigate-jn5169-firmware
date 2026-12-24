@@ -33,14 +33,14 @@ without this source change: its BIN SHA-256 stays
 Two clean pinned-BA2 builds of the hub image produced:
 
 ```
-text=268752 data=2104 bss=30589; linker RAM margin=76 bytes
-BIN size 270864 bytes (ends 24048 bytes below the flash TCLK sector at 0x48000)
-BIN sha256 0f1ad47bc5ad9456cf55741774f07df31d841c6a1487372d36023757e459fac8
+text=269084 data=2104 bss=30589; linker RAM margin=76 bytes
+BIN size 271196 bytes (ends 23716 bytes below the flash TCLK sector at 0x48000)
+BIN sha256 b2fc45cf7aba5ad0a89bd662e5ba8dc4df5a9d4728ee39ecca6f500c15975e5a
 DIAG capability bitmap 0x00000000001DC60F, DIAG_FW_BUILD_ID=0x011CC53E
-hub capability bitmap 0x00001BFF
+hub capability bitmap 0x00003BFF
 ```
 
-The hub layer adds 6 bytes of state (8 with alignment). Responses go into
+The hub layer adds 8 bytes of state (the stack-record check's 2 fit in padding: bss unchanged). Responses go into
 the existing diagnostic TX buffer or the caller's stack.
 
 ## Conventions
@@ -124,7 +124,9 @@ network resumed at boot is reported up (node state 2) without a host's
 `0x0024`, once the stack accepted its start (BDB reports
 `BDB_EVENT_INIT_SUCCESS` whatever `ZPS_eAplZdoStartStack()` returned; a
 refused start leaves it at 1, and a later refused start brings it back to
-1). Bit 10
+1), 13 the stack-record length check (below), the modes off at a stock
+host's first command (`0x0D31`) and `0x0806` clamped to the module's limit
+([RF_MODULE_VARIANTS.md](RF_MODULE_VARIANTS.md)). Bit 10
 is reserved for APS fragmentation, which this image does **not** claim.
 Diagnostic bit 17 (BackupCapable) stays clear.
 
@@ -150,15 +152,32 @@ they hold exactly the expected size: NXP's PDM library copies a record's
 stored length whatever the buffer's, so another firmware's larger record
 would overrun it. A record of another size is not read; for record `0x0001`
 that is a rejection (node state 3). The stack's own records (ZPS) are read
-inside the stack: another firmware's must be erased (`0x0012`, or the
-programmer's EEPROM erase) before this image runs.
+inside the stack, at the lengths of this build's tables (the loaders
+`vLoadNwkRecord`, `vLoadAplRecord` and `ZPS_vTcInitFlash` use the same size
+tables when they save): every PDM read goes through a length check
+(`-Wl,--wrap=PDM_eReadDataFromRecord`, `hub_ncp.c`). A stack record
+(`0xF000`–`0xF1FF`) stored at another length (another firmware's table
+sizes or SDK layout: OpenLumi's standard `COORDINATOR` image, OPDM builds)
+is not read, nor any stack record after it, so nothing is copied into a
+smaller table and the stack never runs from a mix: the node runs factory
+new, reports node state 3, and refuses a start (`0x0024`, status 1) and a
+restore until the host erases the persistent data (`0x0012`). The records
+stay as they were (the previous firmware can still read them). An
+application record of another size is not read either (above).
 
 ## 0x0D31 / 0x8D31 HUB_SET_MODE
 
 Request: `version, token:u16, flags`. Flags: bit0 ZCL passthrough, bit1 ZDO
 passthrough. Other bits give `INVALID_PARAMETER` and the mode is unchanged.
 Response: `version, token, status, flags_now`. The modes are volatile: every
-reset clears them, so a stock host that follows a hub never inherits them.
+reset clears them. A stock host started after a hub without a reset
+(zigpy-zigate, ZHA's, sends none) would inherit them and receive its frames
+as `0x8D35`, which it does not know; so the image also clears them at the
+first command only a stock host sends: `0x0002` (raw mode), `0x0009`,
+`0x0015`, `0x0016`, `0x0022`, `0x0023` and `0x0530` (Zigbee2MQTT starts
+with `0x0011` and `0x0002`, zigpy-zigate with `0x0002` and `0x0016`). The
+zigbee-rs hub never sends these (its `msg::mode::STOCK_HOST_ONLY`, checked
+by its tests), and turns the modes off itself when it stops.
 
 With **ZCL passthrough** on, every APS data indication for a local endpoint
 other than Green Power's goes to the host as `0x8D35` and is freed at once.

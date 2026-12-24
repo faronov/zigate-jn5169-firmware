@@ -7,7 +7,7 @@ PA/LNA front end (FEM). A FEM amplifies whatever the chip drives into it, so
 the chip's TX power must be capped per module, and the FEM's control lines
 must be on only when a FEM is present. This firmware therefore takes the
 module as a build-time variant. The image applies that module's limits at
-boot, refuses TX power settings above them and reports the variant it was
+boot, never sets the TX power above them and reports the variant it was
 built for.
 
 Status: **built and host-tested; not measured on hardware.** No module was
@@ -85,10 +85,16 @@ Not provided:
 1. **Boot**: `RFMODULE_vConfigure()` replaces the HPM05 call. It applies
    NXP's module entry, or the compliance limits for the non-NXP variants, and
    sets the FEM control outputs on for FEM variants and **off** otherwise.
-2. **TX power** (`0x0806`): a code above the variant's channel 11–25 limit
-   is refused. The same check rejects a persisted TX power record from
-   another build, which then is not applied. Channel 26 is capped further by
-   the MiniMac.
+2. **TX power** (`0x0806`): as the stock image, any byte is taken (its low
+   six bits as dBm, as the radio takes them) and answered with status 0 and
+   the applied code in `0x8806`, here clamped to the variant's channel
+   11–25 limit and to +10 dBm, the largest code that reads back (Zigbee2MQTT
+   stops at start when its `transmit_power` SET fails). Before, a code above
+   the limit was refused. A persisted TX power record from another build
+   above the limit is still rejected and not applied. Channel 26 is capped
+   further by the MiniMac. The hub images clamp the same way to +10 dBm
+   (`LEGACY`); the default image keeps its exact-code check (values 11–31
+   and from 64 refused).
 3. **`0x0019` SET_CE_FCC** returns `INCORRECT_PARAMETERS` and changes
    nothing: the front end is fixed by the build.
 4. **Report**:
@@ -123,10 +129,13 @@ variant and uploads the hub images of `ZHWG11LM_SKY66112` and
 `JN5169_M00_ETSI` (artifact `zigate-jn5169-gp-proxy-hub-ncp-<variant>-<sha>`).
 `JN5169_M00_ETSI` fits a JN5169 module without PA/LNA in the EU, such as
 the module of a Xiaomi plug: +8 dBm, CCA threshold 48, FEM off. A clean
-pinned-BA2 build of it (hub image, on the hardware-run fixes):
-BIN 271272 B, sha256
-`bef68eaec3e3de87d440a066d85400dd37c7514db28b05c7398e5feb6bb844f3`, linker
-RAM margin 76 B.
+pinned-BA2 build of it (hub image, with the host compatibility fixes:
+stack-record check, modes off for a stock host, `0x0806` clamped):
+BIN 271612 B, sha256
+`d21f51237ef71e61c4f1c215795fc9dae8474c2d82aa52bc08dd14dbf47646bd`, linker
+RAM margin 76 B (the image that ran on hardware, before these fixes:
+`bef68eae…`). `ZHWG11LM_SKY66112` hub image: BIN 271512 B, sha256
+`aa5d59b741834ff4f477e6ab3574e228f0920926bd55e1f7f7c043460b1e8a93`.
 
 ## Regulatory notes
 
