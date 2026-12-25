@@ -19,6 +19,7 @@
 #include "AHI_ModuleConfiguration.h"
 #include "SerialLink.h"
 #include "rf_module.h"
+#include "tx_power_code.h"
 #include "custom_diag.h"
 
 static int g_failures, g_checks;
@@ -78,6 +79,27 @@ int main(void)
     CHECK_EQ(RFMODULE_bTxPowerAllowed(0x40), 0);
 
     CHECK((DIAG_CAP_BITMAP & DIAG_CAP_BIT_RF_MODULE) != 0);
+
+    /* 0x0806 as the stock image takes it (any byte, its low six bits as
+     * dBm), clamped to an exact code the module allows. */
+    {
+        int b;
+        for (b = 0; b <= 0xFF; b++) {
+            uint8 c = TXPOWER_u8Clamp((uint8)b, RFMODULE_TX_MAX);
+            int want = b & 0x3F;
+            if (want >= 0x20) want -= 64;
+            if (want > 10) want = 10;
+            if (want > RFMODULE_TX_MAX) want = RFMODULE_TX_MAX;
+            CHECK(RFMODULE_bTxPowerAllowed(c));
+            CHECK_EQ(c, code_of(want));
+        }
+        CHECK_EQ(TXPOWER_u8Clamp(20, RFMODULE_TX_MAX), code_of(RFMODULE_TX_MAX < 10 ? RFMODULE_TX_MAX : 10));
+        CHECK_EQ(TXPOWER_u8Clamp((uint8)-5, RFMODULE_TX_MAX), code_of(-5));
+        CHECK_EQ(TXPOWER_u8Clamp(0x40, RFMODULE_TX_MAX), code_of(RFMODULE_TX_MAX < 0 ? RFMODULE_TX_MAX : 0));
+        for (dbm = -32; dbm <= RFMODULE_TX_MAX; dbm++) {
+            CHECK_EQ(TXPOWER_u8Clamp(code_of(dbm), RFMODULE_TX_MAX), code_of(dbm));
+        }
+    }
 
     /* After a network start: whatever the PHY runs with is brought down to
      * the limit of the operating channel; lower values stay. */

@@ -245,6 +245,18 @@ PUBLIC PDM_teStatus PDM_eReadDataFromRecord(uint16 id, void *p, uint16 n, uint16
     return PDM_E_STATUS_OK;
 }
 
+/* The firmware links hub_ncp.c's __wrap_PDM_eReadDataFromRecord in place
+ * of every PDM_eReadDataFromRecord call (-Wl,--wrap); here the wrapper is
+ * called directly and its __real_ is the fake above. */
+static int g_realReads;
+PUBLIC PDM_teStatus __real_PDM_eReadDataFromRecord(uint16 id, void *p, uint16 n, uint16 *read)
+{ g_realReads++; return PDM_eReadDataFromRecord(id, p, n, read); }
+PUBLIC PDM_teStatus __wrap_PDM_eReadDataFromRecord(uint16 id, void *p, uint16 n, uint16 *read);
+static int g_realSaves;
+PUBLIC PDM_teStatus __real_PDM_eSaveRecordData(uint16 id, void *p, uint16 n)
+{ g_realSaves++; return PDM_eSaveRecordData(id, p, n); }
+PUBLIC PDM_teStatus __wrap_PDM_eSaveRecordData(uint16 id, void *p, uint16 n);
+
 PUBLIC PDUM_thAPduInstance PDUM_hAPduAllocateAPduInstance(PDUM_thAPdu h)
 {
     int i; (void)h;
@@ -767,6 +779,17 @@ static void test_persisted_state(void)
     CHECK_EQ(g_frames[1].data[4], HUBNCP_NODE_PERSIST_REJECTED);
     HUBNCP_vBoot();
     CHECK_EQ(g_frames[g_nframes - 1].data[8], HUBNCP_NODE_PERSIST_REJECTED);
+    /* Until then the stack's records stay as they are (the boot's save of
+     * all of them, the factory-new NIB); the application's are saved. */
+    {
+        uint8 rec[8] = {0};
+        g_realSaves = 0;
+        CHECK_EQ(__wrap_PDM_eSaveRecordData(0xF100, rec, sizeof rec), PDM_E_STATUS_NOT_SAVED);
+        CHECK_EQ(__wrap_PDM_eSaveRecordData(0xF005, rec, sizeof rec), PDM_E_STATUS_NOT_SAVED);
+        CHECK_EQ(g_realSaves, 0);
+        CHECK_EQ(__wrap_PDM_eSaveRecordData(PDM_ID_APP_TX_POWER, rec, 1), PDM_E_STATUS_OK);
+        CHECK_EQ(g_realSaves, 1);
+    }
     {
         ZPS_tsAfEvent ev; memset(&ev, 0, sizeof ev);
         ev.eType = ZPS_EVENT_NWK_STARTED;
@@ -774,6 +797,12 @@ static void test_persisted_state(void)
     }
     cmd(E_SL_MSG_HUB_NET_STATE_REQ, r, 3);
     CHECK(g_frames[1].data[4] != HUBNCP_NODE_PERSIST_REJECTED);
+    /* The network the host started is saved. */
+    {
+        uint8 rec[8] = {0};
+        CHECK_EQ(__wrap_PDM_eSaveRecordData(0xF100, rec, sizeof rec), PDM_E_STATUS_OK);
+        CHECK_EQ(g_realSaves, 2);
+    }
     /* Back to a clean state for the other tests. */
     CHECK_EQ(HUBNCP_u8CheckPersistedState(PDM_E_STATUS_INVLD_PARAM, 0, &st), HUBNCP_PERSIST_OK);
     {
@@ -1247,6 +1276,102 @@ static void test_restore_device_and_finish(void)
     CHECK(!g_unlocked);
 }
 
+static uint8 mode_now(void)
+{
+    cmd(E_SL_MSG_HUB_INFO_REQ, (const uint8 *)"\x01\x00\x00\x01\x00", 5);
+    return g_frames[1].data[56];
+}
+
+/* A stock host's first command turns the hub modes off; the hub's own
+ * commands (crates/hub-zigate src/msg.rs) never do. */
+static void test_stock_host_clears_modes(void)
+{
+    static const uint16 stock[] = {0x0002, 0x0009, 0x0015, 0x0016, 0x0022, 0x0023, 0x0530};
+    static const uint16 hub[] = {0x0010, 0x0011, 0x0012, 0x0020, 0x0021, 0x0024, 0x0049, 0x004A,
+                                 0x0806, 0x0807, 0x0D12, 0x0D14, 0x0D15, 0x0D16, 0x0D20, 0x0D21,
+                                 0x0D22, 0x0D23, 0x0D30, 0x0D31, 0x0D32, 0x0D33, 0x0D34, 0x0D36};
+    uint8 r[4] = {1, 0, 7, HUBNCP_MODE_PASSTHROUGH_ZCL | HUBNCP_MODE_PASSTHROUGH_ZDO};
+    unsigned i;
+    g_test = "stock_host_clears_modes";
+    reset_fakes();
+    HUBNCP_vBoot();
+    cmd(E_SL_MSG_HUB_SET_MODE_REQ, r, 4);
+    for (i = 0; i < sizeof hub / sizeof hub[0]; i++) {
+        HUBNCP_vObserveHostCommand(hub[i]);
+        CHECK_EQ(mode_now(), 3);
+    }
+    for (i = 0; i < sizeof stock / sizeof stock[0]; i++) {
+        cmd(E_SL_MSG_HUB_SET_MODE_REQ, r, 4);
+        CHECK_EQ(mode_now(), 3);
+        HUBNCP_vObserveHostCommand(stock[i]);
+        CHECK_EQ(mode_now(), 0);
+    }
+}
+
+/* Last: the refusal latches for the rest of the boot. */
+static void test_stack_records(void)
+{
+    uint8 buf[256];
+    uint16 n = 0xFFFF;
+    uint8 r[3] = {1, 0, 9};
+    g_test = "stack_records";
+    reset_fakes();
+    /* This image's own record, at the length its stack reads: read, and
+     * saved back. */
+    g_pdmRecId = 0xF101; g_pdmRecLen = 120; memset(g_pdmRec, 0x5A, sizeof g_pdmRec);
+    g_realReads = 0;
+    g_realSaves = 0;
+    CHECK_EQ(__wrap_PDM_eReadDataFromRecord(0xF101, buf, 120, &n), PDM_E_STATUS_OK);
+    CHECK_EQ(g_realReads, 1);
+    CHECK_EQ(n, 120);
+    CHECK(!HUBNCP_bStackRecordsRejected());
+    CHECK_EQ(__wrap_PDM_eSaveRecordData(0xF101, buf, 120), PDM_E_STATUS_OK);
+    CHECK_EQ(g_realSaves, 1);
+    /* No record: the read goes on (the library answers it). */
+    CHECK_EQ(__wrap_PDM_eReadDataFromRecord(0xF105, buf, 32, &n), PDM_E_STATUS_INVLD_PARAM);
+    CHECK_EQ(g_realReads, 2);
+    CHECK(!HUBNCP_bStackRecordsRejected());
+    /* Another firmware's longer table: nothing copied. */
+    g_pdmRecLen = 200;
+    memset(buf, 0xA5, sizeof buf); n = 0xFFFF;
+    CHECK_EQ(__wrap_PDM_eReadDataFromRecord(0xF101, buf, 120, &n), PDM_E_STATUS_USER_BUFFER_SIZE);
+    CHECK_EQ(g_realReads, 2);
+    CHECK_EQ(n, 0);
+    CHECK_EQ(buf[0], 0xA5); CHECK_EQ(buf[255], 0xA5);
+    /* Every later stack record too, even one of the right length. */
+    g_pdmRecId = 0xF105; g_pdmRecLen = 32;
+    CHECK_EQ(__wrap_PDM_eReadDataFromRecord(0xF105, buf, 32, &n), PDM_E_STATUS_USER_BUFFER_SIZE);
+    CHECK_EQ(g_realReads, 2);
+    /* Application records are read as before. */
+    g_pdmRecId = PDM_ID_APP_TX_POWER; g_pdmRecLen = 5;
+    CHECK_EQ(__wrap_PDM_eReadDataFromRecord(PDM_ID_APP_TX_POWER, buf, 5, &n), PDM_E_STATUS_OK);
+    CHECK_EQ(g_realReads, 3);
+    /* From the refusal on (inside zps_eAplAfInit, before its save of all
+     * records) no stack record is written; application records are. */
+    CHECK_EQ(__wrap_PDM_eSaveRecordData(0xF101, buf, 120), PDM_E_STATUS_NOT_SAVED);
+    CHECK_EQ(__wrap_PDM_eSaveRecordData(0xF100, buf, 24), PDM_E_STATUS_NOT_SAVED);
+    CHECK_EQ(__wrap_PDM_eSaveRecordData(0xF000, buf, 8), PDM_E_STATUS_NOT_SAVED);
+    CHECK_EQ(g_realSaves, 1);
+    CHECK_EQ(__wrap_PDM_eSaveRecordData(PDM_ID_APP_TX_POWER, buf, 1), PDM_E_STATUS_OK);
+    CHECK_EQ(g_realSaves, 2);
+    /* Node state 3 until an erase; a network start does not clear it. */
+    CHECK(HUBNCP_bStackRecordsRejected());
+    cmd(E_SL_MSG_HUB_NET_STATE_REQ, r, 3);
+    CHECK_EQ(g_frames[1].data[4], HUBNCP_NODE_PERSIST_REJECTED);
+    {
+        ZPS_tsAfEvent ev; memset(&ev, 0, sizeof ev);
+        ev.eType = ZPS_EVENT_NWK_STARTED;
+        HUBNCP_vObserveStackEvent(&ev);
+    }
+    cmd(E_SL_MSG_HUB_NET_STATE_REQ, r, 3);
+    CHECK_EQ(g_frames[1].data[4], HUBNCP_NODE_PERSIST_REJECTED);
+    CHECK_EQ(__wrap_PDM_eSaveRecordData(0xF100, buf, 24), PDM_E_STATUS_NOT_SAVED);
+    CHECK_EQ(g_realSaves, 2);
+    HUBNCP_vBoot();
+    CHECK_EQ(g_frames[g_nframes - 1].data[8], HUBNCP_NODE_PERSIST_REJECTED);
+    cmd(E_SL_MSG_HUB_INFO_REQ, (const uint8 *)"\x01\x00\x00\x01\x00", 5);
+}
+
 int main(void)
 {
     test_ready();
@@ -1265,6 +1390,8 @@ int main(void)
     test_passthrough();
     test_restore_core();
     test_restore_device_and_finish();
+    test_stock_host_clears_modes();
+    test_stack_records();
     printf("hub_ncp host tests: %d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

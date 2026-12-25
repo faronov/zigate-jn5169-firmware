@@ -752,7 +752,17 @@ if [ -z "$GUARD_IF" ] || [ -z "$GUARD_STORE" ] || [ -z "$GUARD_RETURN" ] ||
     echo "APS key-index store is not contained in the NULL-result guard" >&2
     exit 1
 fi
-if [ "$(grep -Ec -- '--wrap([=,]|[[:space:]])' "$MAKEFILE")" -ne 1 ]; then
+# Three interpositions: the APS key-index guard (every image) and, in the
+# HUB_NCP=1 image only, the stack-record read check and write hold
+# (hub_ncp.c).
+if [ "$(grep -Ec -- '--wrap([=,]|[[:space:]])' "$MAKEFILE")" -ne 3 ] ||
+        [ "$(grep -Ec -- '--wrap=zps_psFindKeyDescr$' "$MAKEFILE")" -ne 1 ] ||
+        ! grep -B3 -- '--wrap=PDM_eReadDataFromRecord$' "$MAKEFILE" \
+            | grep -Eq '^ifeq \(\$\(HUB_NCP\),1\)$' ||
+        ! grep -A1 -- '--wrap=PDM_eReadDataFromRecord$' "$MAKEFILE" \
+            | grep -q -- '--wrap=PDM_eSaveRecordData$' ||
+        ! grep -A1 -- '--wrap=PDM_eSaveRecordData$' "$MAKEFILE" \
+            | grep -Eq '^endif$'; then
     echo "unapproved linker interposition is enabled" >&2
     exit 1
 fi
@@ -768,6 +778,40 @@ if [ -f "$ELF" ]; then
     "$BA2_BIN/ba-elf-objdump" -d "$ELF" \
         | grep -A220 '<bDuplicateCheck>:' \
         | grep -q '<__wrap_zps_psFindKeyDescr>'
+    # The hub image's stack loads its records through the length check and
+    # saves them through the hold; every other image reads and writes them
+    # as NXP's library does.
+    if "$BA2_BIN/ba-elf-nm" "$ELF" | grep -q ' T HUBNCP_vBoot$'; then
+        "$BA2_BIN/ba-elf-nm" "$ELF" | grep -q ' T __wrap_PDM_eReadDataFromRecord$'
+        "$BA2_BIN/ba-elf-nm" "$ELF" | grep -q ' T __wrap_PDM_eSaveRecordData$'
+        for pair in vLoadNwkRecord:PDM_eReadDataFromRecord \
+                vLoadAplRecord:PDM_eReadDataFromRecord \
+                ZPS_vTcInitFlash:PDM_eReadDataFromRecord \
+                ZPS_vNwkSaveRecord:PDM_eSaveRecordData \
+                zps_vAplSaveRecord:PDM_eSaveRecordData; do
+            fn=${pair%%:*}
+            "$BA2_BIN/ba-elf-objdump" -d "$ELF" \
+                | awk "/^[0-9a-f]+ <$fn>:/{p=1; next} p&&/^[0-9a-f]+ <[^.][^>]*>:/{exit} p" \
+                | grep -q "<__wrap_${pair#*:}>" || {
+                    echo "$fn does not go through the stack-record check" >&2
+                    exit 1
+                }
+        done
+        # Nothing else calls the real PDM read or save: only the wrappers.
+        for real in PDM_eReadDataFromRecord PDM_eSaveRecordData; do
+            callers=$("$BA2_BIN/ba-elf-objdump" -d "$ELF" \
+                | awk -v r="<$real>" '/^[0-9a-f]+ <[^.][^>]*>:/{f=$2}
+                    $0 ~ /b(w)?\.(jal|j) / && index($0, r) {print f}' \
+                | sort -u)
+            [ "$callers" = "<__wrap_$real>:" ] || {
+                echo "the real $real is called outside its wrapper: $callers" >&2
+                exit 1
+            }
+        done
+    elif "$BA2_BIN/ba-elf-nm" "$ELF" | grep -q '__wrap_PDM_e'; then
+        echo "a non-hub image interposes PDM reads or saves" >&2
+        exit 1
+    fi
 fi
 
 if grep -Eq '^[[:space:]]*APP_MigratePDM[[:space:]]*\(' "$START"; then

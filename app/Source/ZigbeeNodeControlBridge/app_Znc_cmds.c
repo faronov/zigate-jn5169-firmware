@@ -467,6 +467,7 @@ PUBLIC void APP_vProcessIncomingSerialCommands ( uint8    u8RxByte )
         vLog_Printf(TRACE_APP,LOG_DEBUG, "\nPacket Type %x \n",u16PacketType );
 
 #ifdef HUB_NCP
+        HUBNCP_vObserveHostCommand(u16PacketType);
         /* Hub NCP ABI 0x0D30..0x0D39: handled completely, including the
          * outer 0x8000 status, so the stock tail below must not run. */
         if (HUBNCP_bHandleCommand(u16PacketType, u16PacketLength, au8LinkRxBuffer))
@@ -968,6 +969,15 @@ PUBLIC void APP_vProcessIncomingSerialCommands ( uint8    u8RxByte )
 			break;
             case (E_SL_MSG_START_NETWORK):
             {
+#ifdef HUB_NCP
+                /* Another firmware's stack records: an erase (0x0012)
+                 * first, never a network started over half of them. */
+                if (HUBNCP_bStackRecordsRejected())
+                {
+                    u8Status = E_SL_MSG_STATUS_INCORRECT_PARAMETERS;
+                    break;
+                }
+#endif
                 APP_vControlNodeStartNetwork();
             }
             break;

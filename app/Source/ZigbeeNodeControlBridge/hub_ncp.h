@@ -155,6 +155,13 @@
 #define HUBNCP_PERSIST_BAD_SIZE           (2U)
 #define HUBNCP_PERSIST_BAD_STATE          (3U)
 #define HUBNCP_PERSIST_NOT_COORDINATOR    (4U)
+/* A record of the stack's own (0xF000..0xF1FF) holds another length than
+ * this image's stack reads: another firmware's table sizes or layout. */
+#define HUBNCP_PERSIST_STACK_RECORD       (5U)
+
+/* The stack's own persisted records (PDM_IDs.h PDM_ID_INTERNAL_*). */
+#define HUBNCP_STACK_RECORD_FIRST         (0xF000U)
+#define HUBNCP_STACK_RECORD_LAST          (0xF1FFU)
 
 /* 32-bit hub capability bitmap in HUB_INFO. */
 #define HUBNCP_CAP_PASSTHROUGH_ZCL        (1UL << 0)
@@ -177,6 +184,10 @@
  * restarted it, as one formed or started now: a host need not confirm a
  * stored network with 0x0024. */
 #define HUBNCP_CAP_RESUMED_NETWORK_UP     (1UL << 12)
+/* The stack's own records are read only at the length this image's stack
+ * reads (else node state 3, nothing copied); a stock host's first command
+ * turns the hub modes off; 0x0806 clamps to the module's limit. */
+#define HUBNCP_CAP_STACK_RECORD_CHECK     (1UL << 13)
 #define HUBNCP_CAP_BITMAP                 ( HUBNCP_CAP_PASSTHROUGH_ZCL    \
                                           | HUBNCP_CAP_PASSTHROUGH_ZDO    \
                                           | HUBNCP_CAP_APS_SEND           \
@@ -188,7 +199,8 @@
                                           | HUBNCP_CAP_SERIAL_STRICT_LENGTH \
                                           | HUBNCP_CAP_READY_EVENT        \
                                           | HUBNCP_CAP_PERSIST_CHECK      \
-                                          | HUBNCP_CAP_RESUMED_NETWORK_UP )
+                                          | HUBNCP_CAP_RESUMED_NETWORK_UP  \
+                                          | HUBNCP_CAP_STACK_RECORD_CHECK )
 
 #define HUBNCP_CHIP_JN5169                (0x5169U)
 #define HUBNCP_SDK_BUILD                  (2395U)
@@ -211,6 +223,18 @@ PUBLIC PDM_teStatus HUBNCP_eReadRecordExact(uint16 u16Id,
 PUBLIC uint8 HUBNCP_u8CheckPersistedState(PDM_teStatus eStatus,
                                           uint16 u16BytesRead,
                                           const tsZllState *psState);
+
+/* Boot, after ZPS_eAplAfInit(): whether the stack's read of one of its own
+ * records was refused (stored length not the one it asked for; no byte
+ * copied, and every later stack record refused too). Then the node runs
+ * factory new and reports node state 3; the records stay until the host
+ * erases them (0x0012), and a start (0x0024) is refused until then. */
+PUBLIC bool_t HUBNCP_bStackRecordsRejected(void);
+
+/* Every valid serial command, before its dispatch: a command only a stock
+ * ZiGate host sends (Zigbee2MQTT, zigpy-zigate, the ZiGate plugins) turns
+ * the hub modes off. The zigbee-rs hub never sends these. */
+PUBLIC void HUBNCP_vObserveHostCommand(uint16 u16Type);
 
 /* Boot: draws the session nonce and emits E_SL_MSG_HUB_READY. */
 PUBLIC void HUBNCP_vBoot(void);

@@ -655,6 +655,19 @@ PRIVATE void vInitialiseApp ( void )
         ZPS_vNwkNibSetPanId (ZPS_pvAplZdoGetNwkHandle(), (uint16) RND_u32GetRand ( 1, 0xfff0 ) );
 
     }
+#ifdef HUB_NCP
+    if (HUBNCP_bStackRecordsRejected())
+    {
+        /* The stack did not load another firmware's records (none after
+         * the first refused): run factory new, node state 3, until the
+         * host erases them. */
+        sZllDefault.eNodeState = E_STARTUP;
+        sZllState = sZllDefault;
+        sZllState.u8DeviceType =  0;
+        ZPS_vNwkNibSetChannel ( ZPS_pvAplZdoGetNwkHandle(), DEFAULT_CHANNEL);
+        ZPS_vNwkNibSetPanId (ZPS_pvAplZdoGetNwkHandle(), (uint16) RND_u32GetRand ( 1, 0xfff0 ) );
+    }
+#endif
     //Envoie message Start after PDM loaded
     uint8_t au8values[1];
     uint8_t u8Length=0;
